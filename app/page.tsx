@@ -48,6 +48,8 @@ export default function Page(){
  const [stableSort,setStableSort]=useState('rank');
  const [rename,setRename]=useState<string>();
  const [registration,setRegistration]=useState<{race:Race; horseId:string; jockeyId:string}>();
+ /** 自分の馬が出るレースを、馬券を買わずに発走／素通りしようとしたときの確認 */
+ const [betPrompt,setBetPrompt]=useState<{race:Race; mode:'start'|'advance'}>();
  const [runner,setRunner]=useState<Entry>();
  const [sale,setSale]=useState<Horse>();
  const [historyHorse,setHistoryHorse]=useState<Horse>();
@@ -123,7 +125,9 @@ export default function Page(){
  },[]);
  const others=friends.filter(f=>f.userId!==online?.profile.userId);
  const buildCard=(g:Game,r:Race):Card=>withFriends(g,r,cardFor(g,r),online?.league&&leagueProgress(g).eligible?others:[]);
- const race=game?(raceChoice&&available(game).includes(raceChoice)?raceChoice:nextRace(game)):undefined;
+ // 同じ週に複数のレースがあるときは、自分の馬を登録したレースを優先して出す
+ const preferRace=(g:Game)=>{const list=available(g);const first=list[0];if(!first)return undefined;return list.filter(r=>r.week===first.week).find(r=>g.cards[raceKey(g.time,r)]?.registered)??first;};
+ const race=game?(raceChoice&&available(game).includes(raceChoice)?raceChoice:preferRace(game)):undefined;
  // eslint-disable-next-line react-hooks/exhaustive-deps
  const card=useMemo(()=>game&&race?buildCard(game,race):undefined,[game,race,friends,online?.league?.id]);
  const odds=useMemo(()=>card?makeOdds(card.entries,card.tickets):undefined,[card]);
@@ -299,7 +303,7 @@ export default function Page(){
  const schedule=available(state);
  const today=schedule.filter(item=>item.week===week(state.time));
  const locked=today.find(item=>state.cards[raceKey(state.time,item)]?.tickets.length);
- const currentRace=locked??today[0];
+ const currentRace=locked??today.find(item=>state.cards[raceKey(state.time,item)]?.registered)??today[0];
  const currentCard=currentRace?state.cards[raceKey(state.time,currentRace)]:undefined;
  const recentlyRan=state.history[0]?.key.startsWith(year(state.time)+'-'+week(state.time)+'-');
  const trainingHorse=state.horses.find(h=>!h.retired&&!isFoal(h))??horse;
@@ -340,14 +344,25 @@ export default function Page(){
  }
  function openHorse(h:Horse,target:View='horse'){setHorseId(h.id);go(target);}
  function openBet(r:Race){setRaceChoice(r);setTicketType(0);setStakeText('100');go('bet');}
- function moveTime(skip:boolean){
+ /** 自分の馬が出るレースの出馬表・馬券へ（単勝で自分の馬を選んだ状態にする） */
+ function openOwnBet(r:Race){
+  const own=buildCard(state,r).entries.find(e=>e.owned);
+  openBet(r);
+  setSelected(own?[own.number]:[]);
+ }
+ /** 今週、自分の馬を登録していて、まだ馬券を買っていないレース */
+ const ownRaceUnbet=(g:Game)=>available(g).find(r=>r.week===week(g.time)&&!!g.cards[raceKey(g.time,r)]?.registered&&!g.cards[raceKey(g.time,r)]?.tickets.length);
+ function moveTime(skip:boolean,force=false){
   const current=week(state.time);
   const today=available(state).filter(r=>r.week===current);
   if(today.some(r=>state.cards[raceKey(state.time,r)]?.tickets.length)){
    notify('購入済みの馬券があるため、レースを先に開催してください。');
    return;
   }
+  const own=ownRaceUnbet(state);
+  if(own&&skip&&coach<0){openOwnBet(own);notify(horseName(state,state.cards[raceKey(state.time,own)].registered!,'自分の馬')+'が出走する'+own.title+'の馬券を発売中です。');return;}
   if(skip&&today.length){go('races');return;}
+  if(own&&!force&&coach<0){setBetPrompt({race:own,mode:'advance'});return;}
   const next=races.find(r=>r.week>current);
   const count=skip?(next?next.week-current:52-current+races[0].week):1;
   const updated=advance(state,count,horse.id);
@@ -362,6 +377,14 @@ export default function Page(){
   }
   if(coach===13){setCoach(14);go('home');}
   setRaceChoice(undefined);
+  const ownNext=coach<0?ownRaceUnbet(updated):undefined;
+  if(ownNext){
+   // 週送りで自分の馬のレース週に入ったら、発走前に馬券を買えるよう出馬表を開く
+   const own=buildCard(updated,ownNext).entries.find(e=>e.owned);
+   setRaceChoice(ownNext);setTicketType(0);setStakeText('100');go('bet');setSelected(own?[own.number]:[]);
+   notify(count+'週進めました。'+horseName(updated,updated.cards[raceKey(updated.time,ownNext)].registered!,'自分の馬')+'が出走する'+ownNext.title+'の馬券を発売中です。');
+   return;
+  }
   notify(count+'週進めました。'+updated.report[0]);
  }
  function borrow(){
@@ -421,6 +444,13 @@ export default function Page(){
   commit({...state,points:state.points-fee,cards});
   setRegistration(undefined);
   if((coach===6||coach===7)&&value)setCoach(8);
+  if(value&&coach<0&&r.week===week(state.time)){
+   // 登録したら、そのまま出馬表へ（自分の馬を含む馬券も買える）
+   const own=buildCard({...state,points:state.points-fee,cards},r).entries.find(e=>e.owned);
+   setRaceChoice(r);setTicketType(0);setStakeText('100');go('bet');setSelected(own?[own.number]:[]);
+   notify('出走登録しました。'+(fee?' 登録料 '+formatYen(fee)+'。':'')+'自分の馬を含む馬券も買えます。');
+   return;
+  }
   notify(value?'出走登録しました。'+(fee?' 登録料 '+formatYen(fee):''):'出走登録を解除しました。');
  }
  function buy(){
@@ -436,9 +466,10 @@ export default function Page(){
   if(coach===9||coach===10)setCoach(11);
   notify(amount(stake)+'円 の馬券を購入しました。');
  }
- function start(r:Race){
+ function start(r:Race,skipPrompt=false){
   if(week(state.time)!==r.week)return;
   const entry=buildCard(state,r);
+  if(!skipPrompt&&coach<0&&!entry.tickets.length&&entry.entries.some(e=>e.owned)){setBetPrompt({race:r,mode:'start'});return;}
   const registered=state.horses.find(h=>h.id===entry.registered);
   if(registered&&!entry.tickets.length&&!eligible(registered,r)){
    notify('登録馬の状態が変わりました。出走登録を変更してください。');
@@ -641,7 +672,7 @@ export default function Page(){
     <details className="card ticket-help" key={ticketType}><summary><CircleHelp size={17}/>{types[ticketType]}とは？</summary><p>{ticketHelp[ticketType]}</p></details>
     <RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} picked={selected} active={ticketType}
      tabs={<BetTabs active={ticketType} onInfo={()=>go('home')} onType={i=>{setTicketType(i);setSelected([]);}}/>}
-     caption={<p className="rt-note runners-note">{ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を'}{picks[ticketType]}つ選択　<b>名前を長押しで詳細</b></p>}
+     caption={<p className="rt-note runners-note">{ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を'}{picks[ticketType]}つ選択　<b>名前を長押しで詳細</b>{card.entries.some(e=>e.owned)&&<span className="own-note">「自分の馬」を含む馬券も買えます</span>}</p>}
      wrap={(e,row)=><RunnerButton key={e.number} picked={selected.includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} select={()=>setSelected(selected.includes(e.number)?selected.filter(n=>n!==e.number):selected.length<picks[ticketType]?[...selected,e.number]:picks[ticketType]===1?[e.number]:selected)}>{row}</RunnerButton>}/>
     {card.tickets.length>0&&<section className="card"><h2>購入済み馬券</h2>{card.tickets.map((t,i)=><p key={i}>{types[t.type]} {t.numbers.map((n,j)=><span className="ticket-number" key={j}>{j>0&&ordered(t.type)&&' → '}{marker(n)}</span>)} · {amount(t.stake)}円</p>)}</section>}
    </>:<section className="card"><h2>購入できるレースがありません</h2><button className="button primary" onClick={()=>go('training')}>次の週へ</button></section>)}
@@ -682,6 +713,12 @@ export default function Page(){
     onRefresh={()=>{if(online)void act(()=>syncLeague(online.profile));}}/>}
   </main>
   {gacha&&<Gacha horses={gacha.horses} title={gacha.kind==='breeder'?'繁殖馬ガチャ':gacha.kind==='pickup'?'ピックアップ新馬ガチャ':'新馬ガチャ'} breeder={gacha.kind==='breeder'} onClose={()=>{gachaPending.current=false;const kind=gacha.kind;setGacha(undefined);setStableTab(kind==='breeder'?'breed':'own');if(kind==='breeder')go('stable');window.scrollTo(0,0);}}/>}
+  {betPrompt&&(()=>{const r=betPrompt.race;const name=horseName(state,state.cards[raceKey(state.time,r)]?.registered??'','自分の馬');return <Sheet title={betPrompt.mode==='start'?'発走前に馬券を買いますか？':'今週は自分の馬が出走します'} close={()=>setBetPrompt(undefined)}>
+   <p>{name}が{r.title}に出走します。{betPrompt.mode==='advance'?'このまま次の週へ進むと、このレースには出走しません。':''}自分の馬を含む馬券も、全券種で買えます。</p>
+   <div className="actions"><button className="button gold-button" onClick={()=>{setBetPrompt(undefined);openOwnBet(r);}}><TicketIcon size={17}/>出馬表・馬券へ</button>
+    {betPrompt.mode==='start'?<button className="button outline" onClick={()=>{setBetPrompt(undefined);start(r,true);}}><Flag size={17}/>馬券を買わずに発走</button>
+     :<button className="button outline" onClick={()=>{setBetPrompt(undefined);moveTime(false,true);}}>出走せずに次の週へ</button>}</div>
+  </Sheet>;})()}
   {itemResult&&<Sheet title={'アイテムガチャ：'+itemResult.length+'個'} close={()=>setItemResult(undefined)}>
    <ul className="item-result">{itemResult.map((item,i)=><li key={i} className={'r'+item.rarity}><b>{rarity[item.rarity]}</b><span><strong>{item.name}</strong><small>{item.effect}</small></span></li>)}</ul>
    <p className="muted">エサは厩舎の馬の「調教」画面で与えられます。調教券は有料調教を選ぶときに使えます。</p>
@@ -737,7 +774,7 @@ export default function Page(){
     </div>
     <p className={stakeError?'danger ticket-status':'ticket-status'} role="status">{stakeError||(!completePick?'あと'+(picks[ticketType]-selected.length)+(ticketType===2?'枠':'頭')+'選んでください。':'購入後も買い足せます。')}</p>
     <div className="ticket-actions"><button className={'button '+(completePick?'gold-button':'outline')} disabled={!canBuy} onClick={buy}><TicketIcon size={17}/>馬券を買う</button>
-     <button className={'button '+(completePick?'outline':'gold-button')} data-coach="start-race" onClick={()=>start(targetRace)}><Flag size={17}/>レースを見る</button></div></>:<div className="ticket-actions"><span>第{targetRace.week}週に発売</span><button className="button gold-button" data-coach="week" onClick={()=>moveTime(false)}>次の週へ進む</button></div>}
+     <button className={'button '+(completePick?'outline':'gold-button')} data-coach="start-race" onClick={()=>start(targetRace,true)}><Flag size={17}/>レースを見る</button></div></>:<div className="ticket-actions"><span>第{targetRace.week}週に発売</span><button className="button gold-button" data-coach="week" onClick={()=>moveTime(false)}>次の週へ進む</button></div>}
    </section>:<>
    <div className="bar">
     <Silhouette tone={{r:40,g:120,b:66,a:0.2}} className="bar-sil"/>

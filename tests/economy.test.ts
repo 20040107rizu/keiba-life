@@ -354,3 +354,35 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
  const savedBreeders = migrate(JSON.parse(serialize(withBreeders)));
  assert.equal(savedBreeders.horses.filter(h => h.retired).length, breeders.length);
 });
+
+test('tickets on a race with your own horse, including tickets on that horse, pay out with the tote odds', async () => {
+ const { makeOdds, winningCombos, combo } = await import('../lib/game');
+ const base = initialGame();
+ const h = base.horses[0];
+ const key = '1-3-' + debut.title;
+ let hits = 0;
+ for (let s = 0; s < 30; s++) {
+  const registered = { ...base, time: debut.week, cards: { [key]: { registered: h.id, entries: [], tickets: [] } } };
+  const fresh = cardFor(registered, debut);
+  const own = fresh.entries.find(e => e.owned)!.number;
+  const other = fresh.entries.find(e => !e.owned)!.number;
+  const third = fresh.entries.filter(e => !e.owned)[1].number;
+  const tickets = [
+   { type: 0, numbers: [own], stake: 1000 }, { type: 1, numbers: [own], stake: 1000 },
+   { type: 4, numbers: [own, other], stake: 500 }, { type: 5, numbers: [own, third], stake: 500 },
+   { type: 7, numbers: [own, other, third], stake: 100 }, { type: 0, numbers: [other], stake: 300 },
+  ];
+  const card = { ...fresh, tickets };
+  const bettor = { ...registered, points: registered.points - 3400, cards: { [key]: card } };
+  const { game, result } = runRace(bettor, debut, card, seeded('own-' + s));
+  const finish = [...result.order].map(e => e.number);
+  const odds = makeOdds(card.entries, tickets);
+  tickets.forEach((t, i) => {
+   const hit = winningCombos(t.type, finish, card.entries.length).some(ns => combo(t.type, ns) === combo(t.type, t.numbers));
+   assert.equal(result.payouts[i], hit ? Math.round(t.stake * odds(t.type, t.numbers, 0, finish)) : 0);
+   if (hit && t.numbers.includes(own)) hits++;
+  });
+  assert.equal(game.points, bettor.points + result.prize + result.payouts.reduce((a, b) => a + b, 0));
+ }
+ assert.ok(hits > 0, 'some tickets on the own horse hit');
+});

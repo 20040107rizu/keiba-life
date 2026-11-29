@@ -185,7 +185,7 @@ export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, c
       const recent = e.owned ? recentOf(game, e.horse.id) : [];
       const row = <>
         <span className="rt-frame" style={{ background: rail[e.number - 1], color: [1, 5, 7, 8].includes(e.number) ? '#141f2a' : '#fff' }}>{e.number}</span>
-        <span className="runner-identity rt-name"><span className="rt-sex"><i className={e.horse.sex === '牝' ? 'f' : 'm'}>{e.horse.sex === '牝' ? '牝' : '牡'}</i>{ownerBadge(e) && <b className={'rt-arrow ' + ownerBadge(e)}>◀</b>}</span><span className="rt-nm"><strong>{name(e)}</strong><small>{sub(e)}</small></span></span>
+        <span className="runner-identity rt-name"><span className="rt-sex"><i className={e.horse.sex === '牝' ? 'f' : 'm'}>{e.horse.sex === '牝' ? '牝' : '牡'}</i>{ownerBadge(e) && <b className={'rt-arrow ' + ownerBadge(e)}>◀</b>}</span><span className="rt-nm"><strong>{name(e)}</strong><small>{e.owned ? <em className="rt-tag mine">自分の馬</em> : e.ownerId ? <em className="rt-tag friend">{(e.owner ?? '友だち') + 'さんの馬'}</em> : null}{sub(e)}</small></span></span>
         <span className="rt-pop"><b>{pop.get(e.number) ?? '-'}</b></span>
         <span className="rt-odds">{odds(0, [e.number]).toFixed(1)}</span>
         <span className="rt-line"><span className="rt-marks"><em>予想</em>{marks[idx].map((m, i) => <i key={i} className={m ? 'on' : ''}>{m || '・'}</i>)}</span>
@@ -193,7 +193,7 @@ export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, c
           ? <i key={i} className={'has ' + placeColor(recent[i].place)}><u className={'lv' + recent[i].level}>{shortClass(recent[i].level)}</u><b>{recent[i].place}</b></i>
           : <i key={i}><u>&nbsp;</u><b>–</b></i>)}</span></span>
       </>;
-      return wrap ? wrap(e, row) : <div key={e.number} className={'rt-row' + (picked?.includes(e.number) ? ' picked' : '')}>{row}</div>;
+      return wrap ? wrap(e, row) : <div key={e.number} className={'rt-row' + (picked?.includes(e.number) ? ' picked' : '') + (e.owned ? ' own' : '')}>{row}</div>;
     })}
   </section>;
 }

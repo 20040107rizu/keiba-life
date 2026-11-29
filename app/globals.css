@@ -1010,3 +1010,10 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .pk-picks span{min-width:0;overflow:hidden;font-size:10px;line-height:1.15;text-align:left;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .gs-pic[data-item=pickup] .gs-name{font-size:23px;bottom:7px}
 .gs-pic[data-item=pickup] .pk-horse{top:10%;width:56%;right:-4%}
+
+/* 出走表：自分の馬・友だちの馬の印（自分の馬を含む馬券も買える） */
+.rt-tag{font-style:normal;display:inline-block;margin-right:5px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:900;line-height:15px;vertical-align:1px;color:#fff;background:#e53935}
+.rt-tag.friend{background:#1e6bd6}
+.rt .rt-row.own,.rt .runner:has(.rt-tag.mine){background:#fff7e0;box-shadow:inset 4px 0 0 #e53935}
+.rt .runner.picked:has(.rt-tag.mine){background:#fff1b8;box-shadow:inset 4px 0 0 #f2a900}
+.rt-note .own-note{display:block;margin-top:2px;color:#a5110c;font-weight:800}
