@@ -1,4 +1,4 @@
-import { marketPrices, type Game, type Horse } from './game';
+import { marketPrices, premiumMenus, type Game, type Horse } from './game';
 
 export function saleQuote(game: Game, horse: Horse) {
  const wins = game.history.filter(r => r.order[0]?.horse.id === horse.id && r.order[0].owned);
@@ -36,7 +36,10 @@ export function sellHorse(game: Game, horseId: string) {
  const cards = Object.fromEntries(Object.entries(game.cards).filter(([,card]) => card.registered !== horseId));
  const plans = { ...game.plans };
  delete plans[horseId];
- return { ...game, cards, plans, points: game.points + price,
+ const booked = game.premium?.[horseId];
+ const premium = { ...(game.premium ?? {}) };
+ delete premium[horseId];
+ return { ...game, cards, plans, premium: Object.keys(premium).length ? premium : undefined, points: game.points + price + (booked === undefined ? 0 : premiumMenus[booked]?.price ?? 0),
   horses: game.horses.filter(h => h.id !== horseId),
   soldHorses: [...game.soldHorses, { horse, time: game.time, price }],
  };

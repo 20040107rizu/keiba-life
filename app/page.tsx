@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
-import { HORSE_AGE_WEEKS, initialGame, horseName, registrationFee, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorse, eligible, forms, makeOdds, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
+import { Activity, ArrowLeft, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
+import { HORSE_AGE_WEEKS, premiumMenus, setPremium, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { expansionPrice, formatYen, gachaPrice, MAX_STABLE_CAP } from '../lib/economy';
 import { saleQuote, sellHorse } from '../lib/horse-sale';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
@@ -23,10 +23,12 @@ import { phases, ticketHelp, AdvisorPortrait } from './guide';
 import { Coach, type Tip } from './coach';
 import { readDevice, writeDevice, useInbox, type Alert } from './inbox';
 import { BreedPanel, LeagueView, PedigreeView, RankingView } from './screens';
+import { TrainingReport, TrainingScene, premiumInfo } from './training-scene';
+import { BetTabs, GachaShop, LoadingScreen, RaceBand, RaceTable, SideTile, Silhouette } from './chrome';
 
 const tabs=[['home','ホーム',House],['stable','厩舎',Warehouse],['races','レース',Trophy],['bet','馬券',TicketIcon],['rank','ランキング',BarChart3]] as const;
-const RaceThree=dynamic(()=>import('./race3d/player'),{ssr:false,loading:()=> <section className="broadcast three-loading-shell" role="status">中継を準備中…</section>});
-type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits';
+const RaceThree=dynamic(()=>import('./race3d/player'),{ssr:false,loading:()=> <section className="broadcast three-loading-shell"><LoadingScreen compact/></section>});
+type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits'|'gacha';
 type StableTab='own'|'market'|'breed'|'archive';
 const colors=['#1F6B3A','#C9A24B','#b62837','#22539e','#f7db52','#ffffff','#0B1F33'];
 const colorNames=['グリーン','ゴールド','レッド','ブルー','イエロー','ホワイト','ネイビー'];
@@ -64,8 +66,12 @@ export default function Page(){
  const [restoring,setRestoring]=useState(false);
  const [accountError,setAccountError]=useState('');
  const [advisor,setAdvisor]=useState(true);
+ const [trainingFx,setTrainingFx]=useState(true);
+ const [scene,setScene]=useState<{logs:TrainingLog[];focusId:string}>();
  const [showNumbers,setShowNumbers]=useState(true);
  const [trainingReviewed,setTrainingReviewed]=useState(0);
+ const [marketSeen,setMarketSeen]=useState(0);
+ const [bootDone,setBootDone]=useState(false);
  const inbox=useInbox();
  const [silk,setSilk]=useState<Silks>();
  const [stableTab,setStableTab]=useState<StableTab>('own');
@@ -77,13 +83,19 @@ export default function Page(){
  const lastSync=useRef(0);
  const gameRef=useRef<Game|undefined>(undefined);
  gameRef.current=game;
+ useEffect(()=>{
+  if(game&&view==='stable'&&stableTab==='market'&&marketSeen!==game.time){setMarketSeen(game.time);writeDevice('marketSeen',game.time);}
+  if(game&&view==='gacha'&&marketSeen!==game.time){setMarketSeen(game.time);writeDevice('marketSeen',game.time);}
+ },[game,view,stableTab,marketSeen]);
  // 起動：Firebase の設定があり、ログイン済みならクラウド同期つきで読み込む。なければ今までどおり端末に保存
  useEffect(()=>{void (async()=>{
   setAdvisor(readDevice('advisor', true));
+  setTrainingFx(readDevice('trainingFx', true));
   setShowNumbers(readDevice('raceHorseNumbers', true));
   setRaceAudioDefault(readDevice('raceAudioDefault',false));
   setRaceAudioMode(readDevice<RaceAudioMode>('raceAudioMode','both'));
   setTrainingReviewed(readDevice('training', 0));
+  setMarketSeen(readDevice('marketSeen', 0));
   let profile:Profile|null=null;
   if(onlineConfigured){
    try{profile=await currentProfile();}catch{profile=null;}
@@ -100,6 +112,7 @@ export default function Page(){
    await syncLeague(profile,loaded);
   }
  })();},[]);
+ useEffect(()=>{const t=setTimeout(()=>setBootDone(true),1700);return ()=>clearTimeout(t);},[]);
  useEffect(()=>{
   if(process.env.NODE_ENV==='production'&&'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(()=>{});
  },[]);
@@ -230,7 +243,7 @@ export default function Page(){
   })();
  }
  function startCoach(){go('home');setCoach(0);}
- if(!game)return <main className="loading">競馬ライフを準備中…</main>;
+ if(!game||!bootDone)return <LoadingScreen/>;
  const accountForm=<form className="account-form" onSubmit={e=>{e.preventDefault();void saveNickname();}}>
   <label className="field">あなたの名前（ニックネーム）<input autoComplete="nickname" maxLength={20} value={nameDraft} onChange={e=>setNameDraft(e.target.value)}/></label>
   <button className="button primary" disabled={busy||!nameDraft.trim()}>{nickname?'名前を保存':'この名前ではじめる'}</button>
@@ -274,9 +287,9 @@ export default function Page(){
   const name=friends.find(f=>f.userId===e.ownerId)?.horses.find(h=>h.id===e.horse.id.split(':').slice(2).join(':'))?.name;
   return name?runnerName({...e,horse:{...e.horse,name}}):runnerName(e);
  }
- const activeTab=view==='horse'||view==='training'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'?'rank':view;
- const headers:Record<View,string>={home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット'};
- const back:Partial<Record<View,View>>={horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',inbox:'home',credits:'settings',settings:'home'};
+ const activeTab=view==='horse'||view==='training'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'?'rank':view==='gacha'?'home':view;
+ const headers:Record<View,string>={gacha:'ガチャショップ',home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット'};
+ const back:Partial<Record<View,View>>={gacha:'home',horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',inbox:'home',credits:'settings',settings:'home'};
  const count=activeCount(state);
  const schedule=available(state);
  const today=schedule.filter(item=>item.week===week(state.time));
@@ -303,6 +316,15 @@ export default function Page(){
      ?{...advice,label:'登録欄へ',action:()=>document.getElementById('race-registration')?.focus()}
      :advice;
  const unread=inbox.items.filter(item=>!item.read).length;
+
+ const weeksLeft=targetRace?(targetRace.week-week(state.time)+52)%52:0;
+ const trainingTodo=!readyToAdvance&&state.horses.some(h=>!h.retired&&!isFoal(h)&&!h.injury);
+ const registerTodo=!!currentRace&&!currentCard?.registered&&state.horses.some(h=>eligible(h,currentRace));
+ const marketNew=state.market.length>0&&marketSeen!==state.time;
+ const leagueNew=inbox.items.some(item=>!item.read&&item.target==='league');
+ const stableAlert=state.horses.some(h=>!h.retired&&h.injury>0);
+ const registeredHorse=currentCard?.registered?state.horses.find(h=>h.id===currentCard.registered):undefined;
+ const showTitle=!['home','gacha'].includes(view);
  function closeTutorial(){if(gameRef.current&&!gameRef.current.tutorialDone)commit({...gameRef.current,tutorialDone:true});setCoach(-1);}
  function openAlert(item:Alert){
   inbox.markRead(item.id);
@@ -325,6 +347,7 @@ export default function Page(){
   const count=skip?(next?next.week-current:52-current+races[0].week):1;
   const updated=advance(state,count,horse.id);
   commit(updated);
+  if(trainingFx&&updated.lastTraining?.length)setScene({logs:updated.lastTraining,focusId:horse.id});
   if(online?.profile&&leagueProgress(updated).eligible&&!leagueProgress(state).eligible){
    void publishStable(updated).then(()=>syncLeague(online.profile,updated)).catch(()=>notify('リーグに公開できませんでした。'));
   }
@@ -335,6 +358,19 @@ export default function Page(){
   if(coach===13){setCoach(14);go('home');}
   setRaceChoice(undefined);
   notify(count+'週進めました。'+updated.report[0]);
+ }
+ function borrow(){
+  if(!canTakeLoan(state))return;
+  if(!window.confirm('1,000万円を無利子で借りますか？返済は、レースの獲得賞金の2割ずつです。'))return;
+  commit(takeLoan(state));
+  notify('1,000万円を借り入れました。');
+ }
+ function choosePremium(index:number){
+  const current=state.premium?.[horse.id];
+  const updated=setPremium(state,horse.id,current===index?null:index,ridingFees);
+  if(!updated){notify('所持金が足りません。');return;}
+  commit(updated);
+  notify(current===index?'有料調教を取り消しました（全額返金）。':premiumMenus[index].name+'を予約しました。週を進めると実施されます。');
  }
  function acquire(candidate:Horse,price:number){
   if(count+(state.pregnancies??[]).length>=state.stableCap){notify('厩舎の上限は'+state.stableCap+'頭です（引退馬・繁殖馬は数えません）。');return;}
@@ -348,7 +384,7 @@ export default function Page(){
   const price=gachaPrice(countToDraw);
   if(activeCount(current)+(current.pregnancies??[]).length+countToDraw>current.stableCap){notify('厩舎に'+countToDraw+'頭分の空きが必要です。');return;}
   if(current.points-ridingFees<price){notify('所持金が足りません。');return;}
-  const horses=Array.from({length:countToDraw},()=>({...drawHorse(),purchasePrice:price/countToDraw,ageDue:current.time+HORSE_AGE_WEEKS}));
+  const horses=drawHorses(countToDraw).map(h=>({...h,purchasePrice:price/countToDraw,ageDue:current.time+HORSE_AGE_WEEKS}));
   gachaPending.current=true;
   commit({...current,points:current.points-price,horses:[...current.horses,...horses]});
   setGacha(horses);
@@ -429,7 +465,7 @@ export default function Page(){
    <PrizeList race={r}/>
    <div className="actions"><button className="button outline" data-coach={today&&r===currentRace?'register':undefined} disabled={!!saved?.tickets.length||!candidates.length} onClick={()=>{setRegistration({race:r,horseId:saved?.registered??candidates[0]?.id??'',jockeyId:saved?.jockeyId??'apprentice'});if(coach===5)setCoach(7);}}>{saved?.registered?'出走登録を変更':'出走登録'}</button>
    {saved?.registered&&!saved.tickets.length&&<button className="text-button" onClick={()=>register(r,'')}>登録解除</button>}</div>
-   <small>{saved?.registered?horseName(state,saved.registered,'登録馬')+' · '+jockeyOf(saved.jockeyId).name:'登録料 '+formatYen(registrationFee(r))}</small>
+   <small>{saved?.registered?horseName(state,saved.registered,'登録馬')+' · '+jockeyOf(saved.jockeyId).name:'登録料 '+registrationFeeLabel(r)}</small>
    {online?.league&&(()=>{const n=buildCard(state,r).entries.filter(e=>e.ownerId).length;return n?<small className="muted"><Users size={13}/> 友だちの馬 {n}頭が出走予定</small>:null;})()}
    {saved?.tickets.length?<small className="muted">馬券購入済み・出走表確定</small>:!candidates.length?<small className="muted">現在登録できる持ち馬はいません</small>:null}
    <div className="actions"><button className="button outline" data-coach={today&&r===currentRace?'card':undefined} onClick={()=>{openBet(r);if(coach===8)setCoach(9);}}><TicketIcon size={16}/>{today?'出馬表・馬券':'出馬表を見る'}</button>{today&&<button className="button primary" onClick={()=>start(r)}><Flag size={16}/>レース開始</button>}</div>
@@ -441,7 +477,7 @@ export default function Page(){
   1:{target:'.horse-list .horse-row',text:'馬のカードを押すと能力や適性を確認できます。馬詳細から売却もできます。'},
   2:{target:'[data-coach=train]',text:'トレーニングを開き、曜日ごとの調教を確認しましょう。'},
   3:{target:'[data-coach=review]',text:'調教を確認してホームに戻りましょう。'},
-  4:{target:'[data-coach=week]',text:'開催週まで週を進めます。調教が実施され、預託料が引かれます。'},
+  4:{target:'[data-coach=week]',text:'開催週まで週を進めます。調教が実施され、能力の伸びを確認できます。預託料が引かれ、オーナー手当が入ります。'},
   5:{target:'[data-coach=register]',text:'開催中のレースに愛馬を出走登録しましょう。'},
   6:{target:'[data-coach=confirm]',text:'騎手を選んだら、登録を確定します。'},
   7:{target:'[data-coach=jockey]',text:'騎手を選んでください。菅原明良は最初から選べます。'},
@@ -472,39 +508,51 @@ export default function Page(){
  }
 
  return <div className={'shell antialiased'+(advisorVisible?' guided':'')+(view==='watch'?' watching':'')+(view==='result'?' results-layout':'')+(showTicketDock?' betting-layout':'')}>
-  <header className="top"><div className="top-inner">
-   {back[view]?<button className="icon-button" aria-label="戻る" onClick={()=>go(back[view]!)}><ArrowLeft size={24}/></button>:<div className="crest" aria-hidden="true"><Flag size={21}/></div>}
-   <div className="brand"><div>{headers[view]}</div><small>{view==='home'?'KEIBA LIFE':'シーズン'+year(state.time)+' · 第'+week(state.time)+'週'}</small></div>
-   <div className="header-tools">
-    <button className="header-icon" aria-label={unread?'通知（未読'+unread+'件）':'通知'} onClick={()=>go('inbox')}><Bell size={19}/>{unread>0&&<b>{unread>99?'99+':unread}</b>}</button>
-    <button className="header-icon" aria-label="設定" onClick={()=>go('settings')}><Settings size={18}/></button>
-   </div>
-   <div className="points"><small>所持金</small><strong title={formatYen(state.points)}>{formatYen(state.points,true)}</strong></div>
-  </div></header>
+  <header className="top">
+   <RaceBand race={targetRace} weeksLeft={weeksLeft}/>
+   {showTitle&&<div className="view-title">
+    {back[view]?<button className="icon-button" aria-label="戻る" onClick={()=>go(back[view]!)}><ArrowLeft size={22}/></button>:<span className="view-crest" aria-hidden="true"><Flag size={18}/></span>}
+    <div className="brand"><div>{headers[view]}</div><small>シーズン{year(state.time)} · 第{week(state.time)}週</small></div>
+    <div className="header-tools">
+     <button className="header-icon" aria-label={unread?'通知（未読'+unread+'件）':'通知'} onClick={()=>go('inbox')}><Bell size={19}/>{unread>0&&<b>{unread>99?'99+':unread}</b>}</button>
+     <button className="header-icon" aria-label="設定" onClick={()=>go('settings')}><Settings size={18}/></button>
+    </div>
+   </div>}
+  </header>
   <main className={'content '+(view==='watch'?'watch-content':view==='result'?'result-content':'')}>
    {view==='home'&&<>
-    <section className="hero">
-     <div className="hero-copy">
-      <p className="hero-kicker">シーズン{year(state.time)}（{year(state.time)}年目） 第{week(state.time)}週</p>
-      <h1>今週やること</h1>
-      <h2>{advice.title}</h2>
-      <p className="hero-detail">{advice.detail}</p>
-      <button className="button gold-button" data-coach={showFirstRace?'first-race':undefined} onClick={showFirstRace?openFirstRace:advice.action}>{showFirstRace?'最初のレースへ':advice.label}<ArrowRight size={18}/></button>
+    <section className="rd-hero" aria-label="パドック">
+     <div className="rd-hero-pic" aria-hidden="true"/>
+     <span className="rd-season">シーズン{year(state.time)} · 第{week(state.time)}週</span>
+     <button className="rd-skip" onClick={()=>moveTime(true)}><SkipForward size={15}/>スキップ</button>
+     <div className="side-col left">
+      <SideTile label="通知" color="#e8890c" icon={<Bell size={25}/>} badge={unread>0} onClick={()=>go('inbox')} ariaLabel={unread?'通知（未読'+unread+'件）':'通知'}/>
+      <SideTile label="戦績" color="#1f6fd0" icon={<Medal size={25}/>} onClick={()=>go('rank')}/>
+      <SideTile label="厩舎" color="#2a9a4a" icon={<Warehouse size={25}/>} badge={stableAlert} onClick={()=>{setStableTab('own');go('stable');}}/>
+      <SideTile label="調教" color="#d9382f" icon={<Zap size={25}/>} badge={trainingTodo} onClick={()=>openHorse(state.horses.find(h=>!h.retired&&!isFoal(h))??horse,'training')}/>
+      <SideTile label="配合" color="#d6477f" icon={<Dna size={25}/>} onClick={()=>{setStableTab('breed');go('stable');}}/>
+     </div>
+     <div className="side-col right">
+      <SideTile label="ガチャ" color="#8a43c9" icon={<Sparkles size={25}/>} onClick={()=>go('gacha')}/>
+      <SideTile label="セリ" color="#c98a10" icon={<Gavel size={25}/>} badge={marketNew} onClick={()=>{setStableTab('market');go('stable');}}/>
+      <SideTile label="リーグ" color="#14958c" icon={<Users size={25}/>} badge={leagueNew} coach="league" onClick={()=>go('league')}/>
+      <SideTile label="メニュー" color="#4b5d78" icon={<Menu size={25}/>} onClick={()=>go('settings')}/>
+     </div>
+     <div className="rd-hero-foot">
+      <button className="rd-chip entry" onClick={()=>go('races')}>{registeredHorse?<><small>出走登録済み</small><b>{registeredHorse.name}</b></>:<><small>{currentRace?'今週のレース':'次の開催'}</small><b>{currentRace?'出走登録':'レース日程'}</b></>}{registerTodo&&<i className="tile-badge" aria-hidden="true">!</i>}</button>
+      <button className="rd-chip hint" data-coach={showFirstRace?'first-race':undefined} onClick={showFirstRace?openFirstRace:advice.action}>{showFirstRace?'最初のレースへ':advice.label}</button>
      </div>
     </section>
-    <ol className="weekly-steps" aria-label="今週の流れ">{phases.map((label,index)=><li key={label} aria-current={index===phase?'step':undefined}><span>{index+1}</span>{label}</li>)}</ol>
-    {upcoming&&<button className="race-preview" onClick={()=>go('races')}><Flag size={20}/><span><small>{upcoming.week===week(state.time)?'今週開催':'第'+upcoming.week+'週 開催'} · {upcoming.venue} · {upcoming.surface}{upcoming.distance}m</small><strong>{upcoming.title}</strong></span><Grade level={upcoming.level}/><ChevronRight size={16}/></button>}
+    <BetTabs active="info" onInfo={()=>undefined} onType={i=>{if(targetRace){openBet(targetRace);setTicketType(i);}}}/>
+    {card&&odds&&targetRace?<RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]}
+      caption={<p className="rt-note">{targetRace.venue} · 第{targetRace.week}週 · {targetRace.surface}{targetRace.distance}m　<b>券種タブで馬券へ</b></p>}/>:<section className="card"><p>今シーズンの開催は終了しました。</p></section>}
+    {canTakeLoan(state)&&<section className="card loan-offer"><p>手元の資金が少なくなっています。1,000万円を無利子で借りられます。返済は獲得賞金の2割ずつです。</p><button className="button outline" onClick={borrow}>1,000万円を借りる（無利子）</button></section>}
     <section className="owned">
      <div className="section-head"><div><Warehouse size={22} className="shrink-0"/><h2>所有馬</h2><span className="count">{count} / {state.stableCap}頭</span></div><button onClick={()=>go('stable')}>厩舎を見る <ChevronRight size={15}/></button></div>
      <div className="horse-list">{state.horses.slice(0,4).map(horseRow)}</div>
     </section>
-    <div className="quick">
-     <button disabled={!state.horses.some(h=>!h.retired)} onClick={()=>openHorse(state.horses.find(h=>!h.retired)??horse,'training')}><span className="quick-icon"><Zap size={22}/></span><span><strong>トレーニング</strong><small>今週のメニューを組む</small></span><ChevronRight size={16}/></button>
-     <button onClick={()=>{setStableTab('market');go('stable');}}><span className="quick-icon gold-text"><Sparkles size={22}/></span><span><strong>セリ・ガチャ</strong><small>新しい馬を迎える</small></span><ChevronRight size={16}/></button>
-     <button onClick={()=>{setStableTab('breed');go('stable');}}><span className="quick-icon gold-text"><Dna size={22}/></span><span><strong>配合</strong><small>{state.pregnancies.length?'受胎中 '+state.pregnancies.length+'頭':'仔馬をつくる'}</small></span><ChevronRight size={16}/></button>
-     <button data-coach="league" onClick={()=>go('league')}><span className="quick-icon"><Users size={22}/></span><span><strong>リーグ</strong><small>{online?.league?online.league.name:'友だちと対戦'}</small></span><ChevronRight size={16}/></button>
-    </div>
    </>}
+   {view==='gacha'&&<GachaShop game={state} activeCount={count} onDraw={draw} onClose={()=>go('home')} onGo={t=>{if(t==='training'){openHorse(state.horses.find(h=>!h.retired&&!isFoal(h))??horse,'training');return;}setStableTab(t);go('stable');}}/>}
    {view==='stable'&&<>
     <div className="section-head"><div><Warehouse size={22}/><h1>厩舎</h1><span className="count">{count} / {state.stableCap}頭</span></div><button onClick={()=>{setSilk(state.silks);go('silks');}}><Shirt size={16}/> 勝負服</button></div>
     <div className="segmented stable-tabs"><button className={stableTab==='own'?'active':''} onClick={()=>setStableTab('own')}>所有馬</button><button className={stableTab==='market'?'active':''} onClick={()=>setStableTab('market')}>セリ・ガチャ</button><button className={stableTab==='breed'?'active':''} onClick={()=>setStableTab('breed')}>配合</button><button className={stableTab==='archive'?'active':''} onClick={()=>setStableTab('archive')}>殿堂</button></div>
@@ -517,7 +565,7 @@ export default function Page(){
      {state.horses.filter(h=>h.retired).map(h=><button key={h.id} className="market-row archive-row" onClick={()=>setHistoryHorse(h)}><strong>{h.name} <RankBadge horse={h}/></strong><small>{h.wins}勝 · 引退</small></button>)}
      {state.soldHorses.map(({horse:h,price,time})=><button key={h.id} className="market-row archive-row" onClick={()=>setHistoryHorse(h)}><strong>{h.name} <RankBadge horse={h}/></strong><small>売却 {formatYen(price)} · 第{year(time)}年</small></button>)}
      {!state.horses.some(h=>h.retired)&&!state.soldHorses.length&&<p className="muted">引退・売却した馬の成績をここで確認できます。</p>}
-    </section>:stableTab==='breed'?<BreedPanel game={state} reserved={ridingFees} commit={commit} notify={notify}/>:stableTab==='market'?<><section className="card"><h2>セリ市場</h2><p className="muted">スピードと脚質を公開。出品馬は毎週入れ替わります。</p>{state.market.map(h=><div className="market-row" key={h.id}><div><strong>{h.name} <RankBadge horse={h}/></strong><small>{h.age}歳 {h.sex} · スピード {h.values[0]} · {styles[h.style]}</small></div><button className="button outline" onClick={()=>acquire(h,marketPrices[h.rarity])}>{amount(marketPrices[h.rarity])}円</button></div>)}{!state.market.length&&<p>今週のセリは完売しました。</p>}</section><section className="card"><h2>新馬ガチャ</h2><p className="muted">R 60% · SR 30% · SSR 10%</p><div className="actions"><button className="button primary" onClick={()=>draw(1)}><Sparkles size={17}/>1頭引く · 300万円</button><button className="button gold-button" onClick={()=>draw(10)}>10連 · 2,700万円</button></div></section></>:<div className="horse-list">{sortedHorses.map(horseRow)}{!sortedHorses.length&&<p className="muted">所有馬はいません。セリ・ガチャから新しい馬を迎えられます。</p>}</div>}
+    </section>:stableTab==='breed'?<BreedPanel game={state} reserved={ridingFees} commit={commit} notify={notify}/>:stableTab==='market'?<><button className="shop-link" onClick={()=>go('gacha')}><Sparkles size={18}/>ガチャショップを開く（絵で選ぶ）<ChevronRight size={16}/></button><section className="card"><h2>セリ市場</h2><p className="muted">スピードと脚質を公開。出品馬は毎週入れ替わります。SSRはまれにしか出品されません。</p>{state.market.map(h=><div className="market-row" key={h.id}><div><strong>{h.name} <RankBadge horse={h}/></strong><small>{h.age}歳 {h.sex} · スピード {h.values[0]} · {styles[h.style]}</small></div><button className="button outline" onClick={()=>acquire(h,marketPrices[h.rarity])}>{amount(marketPrices[h.rarity])}円</button></div>)}{!state.market.length&&<p>今週のセリは完売しました。</p>}</section><section className="card"><h2>新馬ガチャ</h2><p className="muted">R 75% · SR 22% · SSR 3% · 10連はSR以上1頭確定。ガチャ産は同ランクのセリ馬より強め</p><div className="actions"><button className="button primary" onClick={()=>draw(1)}><Sparkles size={17}/>1頭引く · 300万円</button><button className="button gold-button" onClick={()=>draw(10)}>10連 · 2,700万円</button></div></section></>:<div className="horse-list">{sortedHorses.map(horseRow)}{!sortedHorses.length&&<p className="muted">所有馬はいません。セリ・ガチャから新しい馬を迎えられます。</p>}</div>}
    </>}
    {view==='horse'&&<>
     <section className="horse-detail"><HorsePhoto horse={horse} detail/><div><Grade level={horse.level}/> <RankBadge horse={horse}/><h1>{horse.name}</h1><p>{ageLabel(horse)} {horse.sex} · {appearanceOf(horse).coat[0]} · {horse.wins}勝 {horse.retired?'· '+retiredLabel(horse):''}</p></div></section>
@@ -539,11 +587,22 @@ export default function Page(){
      {!bulkPlan&&horse.injury>0&&<p className="danger">ケガのためあと{horse.injury}週間は休養します。</p>}
      <div className="days">{['月','火','水','木','金','土','日'].map((d,i)=><label key={d}>{d}<select aria-label={d+'曜日のメニュー'} disabled={!bulkPlan&&(!!horse.injury||horse.retired||isFoal(horse))} value={plan[i]} onChange={e=>{const updated=[...plan];updated[i]=Number(e.target.value);if(bulkPlan){setBulkPlan(updated);return;}commit({...state,plans:{...state.plans,[horse.id]:updated}});}}>{menus.map((m,n)=><option key={m.name} value={n}>{m.name}</option>)}</select></label>)}</div>
     </section>
+    <section className="card" id="premium-training"><h2>有料調教</h2>
+     <p className="muted">お金を払って、今週の調教に1回分を加えます。通常メニューより能力が大きく伸びますが、疲労とケガのリスクも増えます。週を進めると実施され、実施前なら取り消して全額返金できます。</p>
+     {horse.retired||isFoal(horse)||horse.injury>0?<p className="muted">この馬は今週、有料調教を受けられません。</p>:<div className="premium-list">{premiumMenus.map((m,i)=>{
+      const info=premiumInfo(m);const chosen=state.premium?.[horse.id]===i;
+      const owned=state.premium?.[horse.id];const refund=owned===undefined?0:premiumMenus[owned].price;
+      const short=state.points+refund-ridingFees<m.price&&!chosen;
+      return <button key={m.name} className="premium-option" aria-pressed={chosen} disabled={short} data-premium={i} onClick={()=>choosePremium(i)}>
+       <span className="row"><strong>{m.name}</strong><span className="price">{info.price}</span></span>
+       <span className="gains">{info.main}</span><small>{m.note}</small><small>{info.line}{chosen?' · 予約済み（タップで取り消し）':short?' · 所持金が足りません':''}</small></button>;
+     })}</div>}
+    </section>
     <section className="card"><h2>メニューと能力変動</h2><div className="menu-grid">{menus.map(m=><div key={m.name}><strong>{m.name}</strong><small>{m.gain.map((v,i)=>v?stats[i]+' +'+v:'').filter(Boolean).join('、')||'疲労とケガの回復'}</small><small>疲労 {m.fatigue>0?'+':''}{m.fatigue} / 負傷リスク {m.risk===0?'なし':m.risk>.01?'中':'低'}</small></div>)}</div></section>
     {!bulkPlan&&<div className="board fatigue-board">週末の予想疲労 <strong>{horse.retired||isFoal(horse)?horse.fatigue:horse.injury?Math.max(0,horse.fatigue-40):fatigue}%</strong></div>}
     <div className="actions"><button className="button primary" data-coach="review" disabled={!!bulkPlan} onClick={()=>{setTrainingReviewed(state.time);writeDevice('training',state.time);go('home');if(coach===3)setCoach(4);}}>計画を確認した<ArrowRight size={17}/></button><button className="button outline" disabled={!!bulkPlan} onClick={()=>moveTime(true)}><SkipForward size={19}/>次のレースまでスキップ</button></div>
     <p className="muted">スキップ中は選択馬の計画を繰り返します。他の馬は2週目以降休養します。</p>
-    {state.report.length>0&&<section className="card" id="training-report"><h2>トレーニング結果</h2>{state.report.map((line,i)=><p key={i}>{line}</p>)}</section>}
+    {state.report.length>0&&<TrainingReport game={state}/>}
    </>}
    {view==='races'&&<>
     <div className="section-head"><div><Trophy size={22}/><h1>レース日程</h1></div><span className="count">シーズン{year(state.time)}（{year(state.time)}年目）</span></div>
@@ -553,19 +612,15 @@ export default function Page(){
    </>}
    {view==='bet'&&(targetRace&&card&&odds?<>
     <section className="card"><div className="schedule-title"><h1>{targetRace.title}</h1><Grade level={targetRace.level}/></div><p className="race-meta"><MapPin size={15}/>{targetRace.venue} · {targetRace.surface}{targetRace.distance}m · 第{targetRace.week}週</p><label className="registration">レース<select value={targetRace.title} onChange={e=>{setRaceChoice(available(state).find(r=>r.title===e.target.value));setSelected([]);}}>{available(state).map(r=><option key={r.title}>{r.title}</option>)}</select></label><PrizeList race={targetRace}/></section>
-    <div className="bet-types" aria-label="券種">{types.map((type,i)=><button key={type} className={i===ticketType?'active':''} aria-pressed={i===ticketType} onClick={()=>{setTicketType(i);setSelected([]);}}>{type}</button>)}</div>
+    <BetTabs active={ticketType} onInfo={()=>go('home')} onType={i=>{setTicketType(i);setSelected([]);}}/>
     <details className="card ticket-help" key={ticketType}><summary><CircleHelp size={17}/>{types[ticketType]}とは？</summary><p>{ticketHelp[ticketType]}</p></details>
-    <section className="card runners"><h2>出馬表</h2><p className="muted">{ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を'}{picks[ticketType]}つ選択</p>
-     <p className="muted">馬名を長押しすると詳しい情報が開きます。</p>
-     {card.entries.map(e=><RunnerButton key={e.number} picked={selected.includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} select={()=>setSelected(selected.includes(e.number)?selected.filter(n=>n!==e.number):selected.length<picks[ticketType]?[...selected,e.number]:picks[ticketType]===1?[e.number]:selected)}>
-      {marker(e.number)}<span className="runner-identity"><span className="runner-face"><HorsePhoto horse={e.horse}/></span><span><strong>{currentName(e)}</strong><small>{jockeyName(e)} · {styles[e.horse.style]} · {forms[e.horse.form]}</small></span></span><span className="board runner-odds">{odds(0,[e.number]).toFixed(1)}</span>
-     </RunnerButton>)}
-    </section>
+    <RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} picked={selected}
+     caption={<p className="rt-note runners-note">{ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を'}{picks[ticketType]}つ選択　<b>名前を長押しで詳細</b></p>}
+     wrap={(e,row)=><RunnerButton key={e.number} picked={selected.includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} select={()=>setSelected(selected.includes(e.number)?selected.filter(n=>n!==e.number):selected.length<picks[ticketType]?[...selected,e.number]:picks[ticketType]===1?[e.number]:selected)}>{row}</RunnerButton>}/>
     {card.tickets.length>0&&<section className="card"><h2>購入済み馬券</h2>{card.tickets.map((t,i)=><p key={i}>{types[t.type]} {t.numbers.map((n,j)=><span className="ticket-number" key={j}>{j>0&&ordered(t.type)&&' → '}{marker(n)}</span>)} · {amount(t.stake)}円</p>)}</section>}
-
    </>:<section className="card"><h2>購入できるレースがありません</h2><button className="button primary" onClick={()=>go('training')}>次の週へ</button></section>)}
    {view==='watch'&&result&&<RaceThree key={result.key} result={result} showNumbers={showNumbers} balance={raceBalance} settledBalance={state.points} audioMode={raceAudioMode} initialSound={raceAudioDefault} onFinish={()=>{showResult(result);if(coach===12)setCoach(13);notify(locked?'レース結果が出ました。':'レース結果が出ました。次の週へ進めます。');}}/>}
-   {view==='settings'&&<section className="card"><h1>設定</h1><label className="setting-row"><span><strong>調教師のアドバイス</strong><small>画面下部に今やることを表示します。</small></span><input type="checkbox" checked={advisor} onChange={event=>{setAdvisor(event.target.checked);writeDevice('advisor',event.target.checked);}}/></label><label className="setting-row"><span><strong>馬の頭上に馬番を表示</strong><small>3Dレース中継の表示設定です。</small></span><input type="checkbox" checked={showNumbers} onChange={event=>{setShowNumbers(event.target.checked);writeDevice('raceHorseNumbers',event.target.checked);}}/></label><label className="setting-row"><span><strong>観戦開始時にレース音声をオン</strong><small>初期設定はオフです。</small></span>
+   {view==='settings'&&<section className="card"><h1>設定</h1><label className="setting-row"><span><strong>調教師のアドバイス</strong><small>画面下部に今やることを表示します。</small></span><input type="checkbox" checked={advisor} onChange={event=>{setAdvisor(event.target.checked);writeDevice('advisor',event.target.checked);}}/></label><label className="setting-row"><span><strong>調教の演出を表示</strong><small>週を進めたとき、調教の様子と能力の伸びを見せます。</small></span><input type="checkbox" checked={trainingFx} onChange={event=>{setTrainingFx(event.target.checked);writeDevice('trainingFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>馬の頭上に馬番を表示</strong><small>3Dレース中継の表示設定です。</small></span><input type="checkbox" checked={showNumbers} onChange={event=>{setShowNumbers(event.target.checked);writeDevice('raceHorseNumbers',event.target.checked);}}/></label><label className="setting-row"><span><strong>観戦開始時にレース音声をオン</strong><small>初期設定はオフです。</small></span>
     <input type="checkbox" checked={raceAudioDefault} onChange={event=>{setRaceAudioDefault(event.target.checked);writeDevice('raceAudioDefault',event.target.checked);}}/></label>
    <label className="setting-row"><span><strong>レース音声の種類</strong><small>観戦画面で音声をオンにしたときの内容</small></span>
     <select value={raceAudioMode} onChange={event=>{const mode=event.target.value as RaceAudioMode;setRaceAudioMode(mode);writeDevice('raceAudioMode',mode);}}>
@@ -628,11 +683,12 @@ export default function Page(){
    </section>
    <h3>ジョッキー</h3><div className="choice-grid">{jockeys.map(j=>{const locked=jockeyLock(state,j.id);return <button key={j.id} data-coach={j.id==='sugawara'?'jockey':undefined} className="jockey-card" disabled={!!locked} aria-pressed={registration.jockeyId===j.id} onClick={()=>{setRegistration({...registration,jockeyId:j.id});if(coach===7)setCoach(6);}}>
     <strong>{j.name}</strong><small>{j.style===null?'補正なし':styles[j.style]+' · 出足+'+j.start+' 位置+'+j.position+' 末脚+'+j.spurt}</small><small>騎乗料 {formatYen(j.fee)}{locked?' · 🔒 '+locked:''}</small></button>;})}</div>
-   <p className="muted">登録料 {formatYen(registrationFee(registration.race))}（登録時） · 騎乗料 {formatYen(jockeyOf(registration.jockeyId).fee)}（出走時）</p>
+   <p className="muted">登録料 {registrationFee(registration.race)?formatYen(registrationFee(registration.race))+'（登録時）':'無料'} · 騎乗料 {formatYen(jockeyOf(registration.jockeyId).fee)}（出走時）</p>
    <button className="button primary" data-coach="confirm" onClick={()=>register(registration.race,registration.horseId,registration.jockeyId)}>登録を確定</button>
   </Sheet>}
   {runner&&targetRace&&<RunnerSheet entry={runner} race={targetRace} game={state} close={()=>setRunner(undefined)}/>}
-  {tip&&<Coach tip={tip} skip={closeTutorial}/>}
+  {tip&&!scene&&<Coach tip={tip} skip={closeTutorial}/>}
+  {scene&&<TrainingScene logs={scene.logs} horses={state.horses} focusId={scene.focusId} onClose={()=>setScene(undefined)}/>}
   {notice&&<div className="toast" role="status">{notice}</div>}
   <div className="dock">
    {advisorVisible&&!showTicketDock&&<aside className="advisor">
@@ -652,10 +708,14 @@ export default function Page(){
     <p className={stakeError?'danger ticket-status':'ticket-status'} role="status">{stakeError||(!completePick?'あと'+(picks[ticketType]-selected.length)+(ticketType===2?'枠':'頭')+'選んでください。':'購入後も買い足せます。')}</p>
     <div className="ticket-actions"><button className={'button '+(completePick?'gold-button':'outline')} disabled={!canBuy} onClick={buy}><TicketIcon size={17}/>馬券を買う</button>
      <button className={'button '+(completePick?'outline':'gold-button')} data-coach="start-race" onClick={()=>start(targetRace)}><Flag size={17}/>レースを見る</button></div></>:<div className="ticket-actions"><span>第{targetRace.week}週に発売</span><button className="button gold-button" data-coach="week" onClick={()=>moveTime(false)}>次の週へ進む</button></div>}
-   </section>:<div className="dock-actions">
-    <button className="button gold-button" disabled={view==='watch'} onClick={()=>{if(view==='bet'&&targetRace&&(!currentRace||targetRace.week===week(state.time))){document.getElementById('ticket-order')?.scrollIntoView({block:'start'});return;}if(currentRace)openBet(currentRace);else{setRaceChoice(undefined);go('bet');}}}><TicketIcon size={17}/><span><strong>馬券を買う</strong><small>{view==='watch'?'現在レース中':currentRace?(view==='bet'&&targetRace?.week===week(state.time)?'購入内容へ':'発売中の出馬表へ'):upcoming?'第'+upcoming.week+'週発売 · 出馬表へ':'今季の発売は終了'}</small></span></button>
-    <button className="button primary" data-coach="week" disabled={view==='watch'} onClick={()=>{if(locked){setRaceChoice(locked);go('races');notify('購入済みの馬券があります。先にレースを開催しましょう。');return;}moveTime(false);}}><ArrowRight size={18}/><span><strong>次の週へ進む</strong><small>{view==='watch'?'結果を確認してから':locked?'先に馬券を精算':'調教を実施し、1週進む'}</small></span></button>
-   </div>}
+   </section>:<>
+   <div className="bar">
+    <Silhouette tone={{r:40,g:120,b:66,a:0.2}} className="bar-sil"/>
+    <div className="points"><small>所持金</small><strong title={formatYen(state.points)}>{formatYen(state.points,true)}</strong>{(state.debt??0)>0&&<small className="debt">借入 {formatYen(state.debt!,true)}</small>}</div>
+    <button className="bar-buy" disabled={view==='watch'} onClick={()=>{if(view==='bet'&&targetRace&&(!currentRace||targetRace.week===week(state.time))){document.getElementById('ticket-order')?.scrollIntoView({block:'start'});return;}if(currentRace)openBet(currentRace);else{setRaceChoice(undefined);go('bet');}}}><span className="coin" aria-hidden="true"><Coins size={22}/></span><span className="bar-text"><strong>馬券を買う</strong><small>{view==='watch'?'現在レース中':currentRace?(view==='bet'&&targetRace?.week===week(state.time)?'購入額を入力':'今週発売中'):'開催週に発売'}</small></span><Plus size={18} strokeWidth={3}/></button>
+    <button className="bar-next" data-coach="week" disabled={view==='watch'} onClick={()=>{if(locked){setRaceChoice(locked);go('races');notify('購入済みの馬券があります。先にレースを開催しましょう。');return;}moveTime(false);}}><Silhouette tone={{r:255,g:255,b:255,a:0.22}} className="next-sil"/><span className="bar-text"><strong>次の週へ</strong><small>{view==='watch'?'結果を確認してから':locked?'先に馬券を精算':'調教を実施し1週進む'}</small></span><ArrowRight size={20} strokeWidth={3}/></button>
+   </div>
+   </>}
    <nav className="bottom" aria-label="メインナビゲーション"><div>{tabs.map(([key,label,Icon])=><button key={key} data-coach-nav={key} className={activeTab===key?'current':''} aria-current={activeTab===key?'page':undefined} onClick={()=>{if(key==='stable')setStableTab('own');if(key==='bet')setRaceChoice(currentRace);go(key);}}><Icon size={20} strokeWidth={2}/><span>{label}</span></button>)}</div></nav>
   </div>
  </div>;

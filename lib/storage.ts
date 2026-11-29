@@ -3,7 +3,7 @@ import { DEFAULT_STABLE_CAP, MAX_STABLE_CAP, YEN_PER_POINT, formatYen } from './
 // lib/storage.ts
 // セーブ処理：バージョン付きで保存し、古いデータは順番に移行する。
 // 保存先は GameStorage の実装を差し替えるだけで変えられる（将来は Supabase 版を作って setGameStorage）。
-import { HORSE_AGE_WEEKS, initialGame, makeMarket, strength, type Card, type Entry, type Game, type Horse, type HorseAppearance, type PedigreeNode, type Pregnancy, type Result } from './game';
+import { HORSE_AGE_WEEKS, initialGame, makeMarket, premiumMenus, strength, trainingKinds, type TrainingLog, type Card, type Entry, type Game, type Horse, type HorseAppearance, type PedigreeNode, type Pregnancy, type Result } from './game';
 import { races } from './races';
 
 export const SAVE_VERSION = 6;
@@ -217,6 +217,27 @@ function sanitizeResult(raw: unknown): Result | null {
   };
 }
 
+function sanitizeTraining(data: Data): Partial<Game> {
+  const out: Partial<Game> = {};
+  if (isObject(data.premium)) {
+    const premium: Record<string, number> = {};
+    for (const [id, index] of Object.entries(data.premium)) {
+      if (typeof index === 'number' && Number.isInteger(index) && premiumMenus[index]) premium[id] = index;
+    }
+    if (Object.keys(premium).length) out.premium = premium;
+  }
+  const logs = list(data.lastTraining).filter(isObject).map((raw): TrainingLog => ({
+    id: str(raw.id, ''), name: str(raw.name, ''), before: nums(raw.before, 6, 0), after: nums(raw.after, 6, 0),
+    weeks: Math.max(1, num(raw.weeks, 1)),
+    kind: trainingKinds.find(k => k === raw.kind) ?? 'rest',
+    ...(typeof raw.session === 'string' ? { session: raw.session } : {}),
+    ...(typeof raw.injury === 'string' ? { injury: raw.injury } : {}),
+    form: Math.max(0, Math.min(4, num(raw.form, 2))), fatigue: Math.max(0, Math.min(100, num(raw.fatigue, 0))),
+  })).filter(log => log.id);
+  if (logs.length) out.lastTraining = logs;
+  return out;
+}
+
 function sanitizeGame(data: Data): Game {
   const base = initialGame();
   const time = Math.max(1, Math.round(num(data.time, 1)));
@@ -263,6 +284,10 @@ function sanitizeGame(data: Data): Game {
       return horse ? [{ horse, time:num(item.time,1), price:num(item.price,0) }] : [];
     }),
     pregnancies: list(data.pregnancies).map(sanitizePregnancy).filter((p): p is Pregnancy => !!p),
+    ...(num(data.debt, 0) > 0 ? { debt: Math.max(0, Math.round(num(data.debt, 0))) } : {}),
+    ...(typeof data.loanReadyAt === 'number' ? { loanReadyAt: data.loanReadyAt } : {}),
+    ...(typeof data.giftReadyAt === 'number' ? { giftReadyAt: data.giftReadyAt } : {}),
+    ...sanitizeTraining(data),
   };
 }
 

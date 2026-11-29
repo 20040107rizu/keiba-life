@@ -1,3 +1,9 @@
+export const BOARDING_FEE = 50_000;
+export const OWNER_ALLOWANCE = 500_000;
+export const RELIEF_THRESHOLD = 1_000_000;
+export const LOAN_AMOUNT = 10_000_000;
+export const LOAN_REPAY_RATE = 0.2;
+export const RELIEF_COOLDOWN = 8;
 export const YEN_PER_POINT = 3000;
 export const DEFAULT_STABLE_CAP = 10;
 export const MAX_STABLE_CAP = 30;

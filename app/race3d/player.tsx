@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingScreen } from '../chrome';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Pause, Play, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { liveComment, type Entry, type Result } from '../../lib/game';
@@ -243,7 +244,7 @@ export default function RaceThree({result,onFinish,showNumbers=true,audioMode='b
     </div>)}
    </div>
    {take&&<Interlude key={stage} take={take} speed={speed} paused={paused} sound={false} onEnd={endInterlude}/>}
-   {(!active&&!take||active&&!ready)&&<div className="three-loading" role="status">中継を準備中…</div>}
+   {(!active&&!take||active&&!ready)&&<div className="three-loading" role="status"><LoadingScreen compact/></div>}
    <div className="three-clock"><strong>{over?decimal(motion.winner):clock(now)}</strong>
     {race&&lap&&<span>{decimal(motion.lap!)} / 1000m</span>}</div>
    {race&&t>=-.8&&t<1.2&&<span className="three-start-signal">{t<0?'発走直前':'スタート！'}</span>}

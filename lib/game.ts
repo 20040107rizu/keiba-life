@@ -1,5 +1,5 @@
 import { cpuNames, horseNames, starterNames } from './roster';
-import { DEFAULT_STABLE_CAP, formatYen } from './economy';
+import { BOARDING_FEE, DEFAULT_STABLE_CAP, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD } from './economy';
 import { automaticJockey, jockeyOf } from './jockeys';
 // lib/game.ts
 // ゲームロジック本体（UIから使う関数・型はすべてここから export）
@@ -102,7 +102,33 @@ export type Game = {
   /** 受胎中の繁殖牝馬（配合） */
   pregnancies: Pregnancy[];
   soldHorses: {horse: Horse; time: number; price: number}[];
+  /** 無利子借入の残り。未設定は0 */
+  debt?: number;
+  /** 次に借入できる時点（time）。未設定はすぐ利用可 */
+  loanReadyAt?: number;
+  /** 次に預かり馬を受け取れる時点（time）。未設定はすぐ利用可 */
+  giftReadyAt?: number;
+  /** 今週の有料調教（馬ID → premiumMenus の番号）。選んだ時点で代金は支払い済み、週送りで実施される */
+  premium?: Record<string, number>;
+  /** 直近の週送りでの調教結果（演出と週レポート用） */
+  lastTraining?: TrainingLog[];
 };
+
+export type TrainingKind = 'hill' | 'wood' | 'pool' | 'pair' | 'gate' | 'adjust' | 'rest' | 'nursery' | 'abroad';
+export const trainingKinds: TrainingKind[] = ['hill', 'wood', 'pool', 'pair', 'gate', 'adjust', 'rest', 'nursery', 'abroad'];
+export type TrainingLog = {
+  id: string; name: string; before: number[]; after: number[]; weeks: number; kind: TrainingKind;
+  session?: string; injury?: string; form: number; fatigue: number;
+};
+
+/** お金を払う上位の調教。週のメニューに1回分が加わる（疲労・ケガのリスクも相応に増える） */
+export type PremiumMenu = { name: string; price: number; fatigue: number; gain: number[]; risk: number; kind: TrainingKind; note: string };
+export const premiumMenus: PremiumMenu[] = [
+  { name: '外厩の坂路調教', price: 600_000, fatigue: 16, gain: [14, 0, 9, 5, 0, 0], risk: 0.004, kind: 'hill', note: '専用坂路で本数をこなす。スピードとパワー向き' },
+  { name: '外厩のプール調教', price: 400_000, fatigue: 6, gain: [0, 13, 6, 0, 4, 0], risk: 0.0006, kind: 'pool', note: '脚への負担が小さい。スタミナ向きで安全' },
+  { name: 'トップ調教師との併せ馬', price: 1_800_000, fatigue: 20, gain: [8, 6, 6, 9, 12, 6], risk: 0.008, kind: 'pair', note: '一流の相手に揉まれて全体が伸びる。根性と瞬発力が特に伸びる' },
+  { name: '海外短期遠征', price: 4_500_000, fatigue: 28, gain: [10, 10, 10, 10, 10, 10], risk: 0.012, kind: 'abroad', note: '現地で徹底的に鍛える。全能力が大きく伸びるが消耗も大きい' },
+];
 
 // ───────── 馬の生成 ─────────
 /** 得意距離を中心に山なり、芝かダートのどちらかが得意な適性を作る */
@@ -115,9 +141,9 @@ function makeAptitude(random: Random): number[] {
   return [...distance, turf ? good : bad, turf ? bad : good];
 }
 
-function makeHorse(id: string, name: string, quality: number, base: number, random: Random = Math.random): Horse {
+function makeHorse(id: string, name: string, quality: number, base: number, random: Random = Math.random, ceilingBonus = 0): Horse {
   const values = Array.from({ length: 6 }, () => base + Math.floor(random() * 150));
-  const ceiling = [900, 1000, 1100][quality] ?? 900;
+  const ceiling = ([900, 1000, 1100][quality] ?? 900) + ceilingBonus;
   const potential = values.map(v => Math.min(STAT_MAX, Math.max(v + 120, Math.round(ceiling + (random() - 0.5) * 200))));
   const g = random();
   return {
@@ -127,14 +153,42 @@ function makeHorse(id: string, name: string, quality: number, base: number, rand
   };
 }
 
-export const makeMarket = (time: number) =>
-  Array.from({ length: 3 }, (_, i) => makeHorse('market-' + time + '-' + i, horseNames[i][(time + i + 3) % horseNames[i].length], i, 420 + i * 65));
-export const marketPrices = [2_000_000, 5_000_000, 12_000_000];
+// ───────── セリ・ガチャの排出設定 ─────────
+/** セリ：3枠（下位R・中位R/SR・上位SR/まれにSSR）。週ごとに固定（同じ週は再読込しても同じ） */
+export const MARKET_SSR_RATE = 0.05;
+/** セリ馬は同ランクのガチャ馬より初期能力が低め */
+export const marketBase = (quality: number) => 400 + quality * 55;
+/** ガチャ：SSR 3% / SR 22% / R 75%。同ランクのセリ馬より初期能力・成長上限が高い */
+export const GACHA_RATES = { ssr: 0.03, sr: 0.22 };
+export const gachaBase = (quality: number) => 420 + quality * 110;
+export const GACHA_CEILING_BONUS = 80;
 
-export function drawHorse(): Horse {
+export function makeMarket(time: number) {
+  const random = seeded('market-' + time);
+  const qualities = [0, random() < 0.35 ? 1 : 0, random() < MARKET_SSR_RATE ? 2 : 1];
+  const used = new Set<string>();
+  return qualities.map((quality, i) => {
+    const names = horseNames[quality];
+    let index = (time + i + 3) % names.length;
+    while (used.has(names[index]) && used.size < names.length) index = (index + 1) % names.length;
+    used.add(names[index]);
+    return makeHorse('market-' + time + '-' + i, names[index], quality, marketBase(quality), random);
+  });
+}
+/** セリ価格（ランク別）：R 200万 / SR 500万 / SSR 1,500万 */
+export const marketPrices = [2_000_000, 5_000_000, 15_000_000];
+
+export function drawHorse(minQuality = 0): Horse {
   const roll = Math.random();
-  const quality = roll < 0.1 ? 2 : roll < 0.4 ? 1 : 0;
-  return makeHorse(crypto.randomUUID(), horseNames[quality][Math.floor(Math.random() * horseNames[quality].length)], quality, 400 + quality * 100);
+  const quality = Math.max(minQuality, roll < GACHA_RATES.ssr ? 2 : roll < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0);
+  return makeHorse(crypto.randomUUID(), horseNames[quality][Math.floor(Math.random() * horseNames[quality].length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
+}
+
+/** ガチャを引く。10連はSR以上が最低1頭（全部Rだった場合、最後の1頭をSR以上で引き直す） */
+export function drawHorses(count: number): Horse[] {
+  const horses = Array.from({ length: count }, () => drawHorse());
+  if (count >= 10 && horses.every(h => h.rarity === 0)) horses[count - 1] = drawHorse(1);
+  return horses;
 }
 
 export function initialGame(): Game {
@@ -160,6 +214,27 @@ export const nextRace = (game: Game) => available(game)[0];
 /** 厩舎の頭数（現役馬と育成中の仔馬。引退馬・繁殖馬は数えない） */
 export const activeCount = (game: Game) => game.horses.filter(h => !h.retired).length;
 export const isFoal = (h: Horse) => h.foalUntil !== undefined;
+/** 引退しておらず、育成中でもない現役馬 */
+export const isRacing = (h: Horse) => !h.retired && !isFoal(h);
+export const racingCount = (horses: Horse[]) => horses.filter(isRacing).length;
+
+/** 金欠時に届く預かり馬（ガチャと同じ作りのR） */
+export function makeReliefHorse(existing: Horse[] = []): Horse {
+  const used = new Set(existing.map(h => h.name));
+  const names = horseNames[0].filter(name => !used.has(name));
+  const pool = names.length ? names : horseNames[0];
+  const horse = makeHorse(crypto.randomUUID(), pool[Math.floor(Math.random() * pool.length)], 0, gachaBase(0), Math.random, GACHA_CEILING_BONUS);
+  return { ...horse, purchasePrice: 0 };
+}
+
+export const canTakeLoan = (game: Game) =>
+  game.points < RELIEF_THRESHOLD && !(game.debt) && (game.loanReadyAt ?? 0) <= game.time;
+
+export function takeLoan(game: Game): Game {
+  if (!canTakeLoan(game)) return game;
+  return { ...game, points: game.points + LOAN_AMOUNT, debt: LOAN_AMOUNT, loanReadyAt: game.time + RELIEF_COOLDOWN };
+}
+
 
 export function eligible(horse: Horse, race: Race) {
   if (isFoal(horse) || horse.retired || horse.injury || horse.fatigue >= 90 || (race.age && race.age !== horse.age)) return false;
@@ -214,7 +289,7 @@ function nurseryWeek(h: Horse, random: Random): Horse {
   });
   return { ...h, values, fatigue: 0, form: 2 };
 }
-function trainWeek(h: Horse, sequence: number[], raceWeek: boolean, random: Random): { horse: Horse; log: WeekLog } {
+function trainWeek(h: Horse, sequence: number[], raceWeek: boolean, random: Random, session?: PremiumMenu): { horse: Horse; log: WeekLog } {
   const log: WeekLog = {};
   if (h.injury) {
     // 休養中：疲労回復、長期休養は少し能力が落ちる
@@ -227,8 +302,9 @@ function trainWeek(h: Horse, sequence: number[], raceWeek: boolean, random: Rand
   let injury = 0;
   let injuryName: string | undefined;
   const rate = growthRate(h) * 0.65 * (FORM_TRAINING[h.form] ?? 1);
-  for (const index of sequence) {
-    const m = menus[index] ?? menus[5];
+  const steps: { fatigue: number; gain: number[]; risk: number }[] = sequence.map(index => menus[index] ?? menus[5]);
+  if (session) steps.splice(3, 0, session);
+  for (const m of steps) {
     fatigue = clamp(fatigue + m.fatigue, 0, 100);
     const tired = fatigue > 60 ? 1 - (fatigue - 60) / 80 : 1;
     const luck = 0.85 + random() * 0.3;
@@ -268,9 +344,30 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
   let pregnancies = game.pregnancies ?? [];
   const before = horses;
   let points = game.points;
+  let giftReadyAt = game.giftReadyAt;
+  let boardingTotal = 0;
+  let allowanceTotal = 0;
   const events = new Map<string, string[]>();
+  const kinds = new Map<string, TrainingKind>();
+  const hurtNames = new Map<string, string>();
+  const refundLines: string[] = [];
+  const sessions = new Map<string, PremiumMenu>();
+  for (const [id, index] of Object.entries(game.premium ?? {})) {
+    const m = premiumMenus[index];
+    const target = horses.find(x => x.id === id);
+    if (!m) continue;
+    if (target && isRacing(target) && !target.injury && target.age + 1 < RETIRE_AGE) sessions.set(id, m);
+    else {
+      points += m.price;
+      refundLines.push((target?.name ?? '馬') + '｜' + m.name + 'を取り止め（' + formatYen(m.price) + ' 返金）');
+    }
+  }
   for (let i = 0; i < count; i++) {
-    points = Math.max(0, points - horses.filter(h => !h.retired).length * 50_000);
+    points += OWNER_ALLOWANCE;
+    allowanceTotal += OWNER_ALLOWANCE;
+    const boarding = horses.filter(h => !h.retired).length * BOARDING_FEE;
+    boardingTotal += Math.min(points, boarding);
+    points = Math.max(0, points - boarding);
     time++;
     const raceWeek = races.some(r => r.week === week(time));
     horses = horses.map(h => {
@@ -279,6 +376,8 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
       const age = h.age + Number(aged);
       if (aged) h = { ...h, ageDue: due + HORSE_AGE_WEEKS };
       if (h.retired || age >= RETIRE_AGE) return { ...h, age, retired: true };
+      const session = i === 0 ? sessions.get(h.id) : undefined;
+      if (i === 0) kinds.set(h.id, h.foalUntil !== undefined ? 'nursery' : h.injury ? 'rest' : session ? session.kind : dominantKind(game.plans[h.id] ?? defaultPlan));
       if (h.foalUntil !== undefined) {
         const grown = nurseryWeek({ ...h, age }, random);
         if (time < h.foalUntil) return grown;
@@ -286,8 +385,9 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
         return { ...grown, foalUntil: undefined, ageDue: time + HORSE_AGE_WEEKS };
       }
       const sequence = i === 0 || h.id === planHorse ? game.plans[h.id] ?? defaultPlan : Array(7).fill(5);
-      const { horse, log } = trainWeek({ ...h, age }, sequence, raceWeek, random);
-      if (log.injury) events.set(h.id, [...(events.get(h.id) ?? []), 'ケガ：' + log.injury]);
+      const { horse, log } = trainWeek({ ...h, age }, sequence, raceWeek, random, session);
+      if (session) events.set(h.id, [...(events.get(h.id) ?? []), '有料調教：' + session.name]);
+      if (log.injury) { events.set(h.id, [...(events.get(h.id) ?? []), 'ケガ：' + log.injury]); hurtNames.set(h.id, log.injury); }
       return horse;
     });
     // 出産：予定週を迎えた仔馬が生まれ、育成牧場に入る
@@ -296,10 +396,19 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
       events.set(p.foal.id, ['誕生！ 父' + p.sireName + '・母' + p.damName]);
     }
     pregnancies = pregnancies.filter(v => v.dueTime > time);
+    const occupied = horses.filter(h => !h.retired).length + pregnancies.length;
+    if (points < RELIEF_THRESHOLD && racingCount(horses) === 0 && occupied < game.stableCap && time >= (giftReadyAt ?? 0)) {
+      const gift = { ...makeReliefHorse(horses), ageDue: time + HORSE_AGE_WEEKS };
+      horses = [...horses, gift];
+      giftReadyAt = time + RELIEF_COOLDOWN;
+      events.set(gift.id, ['知り合いの牧場から預かった']);
+    }
   }
   const report = horses.filter((h, i) => !before[i]?.retired).map(h => {
     const old = before.find(v => v.id === h.id) ?? h;
-    const gains = h.values.map((value, i) => (value !== old.values[i] ? stats[i] + (value > old.values[i] ? ' +' : ' ') + (value - old.values[i]) : '')).filter(Boolean).join('・');
+    const parts = h.values.map((value, i) => (value !== old.values[i] ? stats[i] + (value > old.values[i] ? ' +' : ' ') + (value - old.values[i]) : '')).filter(Boolean);
+    const total = h.values.reduce((sum, value, i) => sum + value - old.values[i], 0);
+    const gains = parts.join('・') + (parts.length > 1 ? '（計 ' + (total > 0 ? '+' : '') + total + '）' : '');
     const status = h.retired ? '引退' : h.foalUntil !== undefined ? '育成中' : forms[h.form] + '・疲労 ' + h.fatigue + '%';
     const injury = h.injury ? '休養 残り' + h.injury + '週' + (h.injuryName ? '（' + h.injuryName + '）' : '') : h.recovery ? 'ケガ明け' : '';
     return h.name + '｜' + [gains, status, injury, ...(events.get(h.id) ?? [])].filter(Boolean).join(' / ');
@@ -308,8 +417,49 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
     const race = races.find(r => raceKey(game.time, r) === key);
     return (race && year(time) === year(game.time) && race.week >= week(time)) || card.tickets.length > 0;
   }));
-  report.unshift('預託料 -' + formatYen(game.points - points));
-  return { ...game, time, points, horses, cards, report, market: makeMarket(time), pregnancies };
+  report.unshift('オーナー手当 +' + formatYen(allowanceTotal));
+  if (boardingTotal) report.unshift('預託料 -' + formatYen(boardingTotal));
+  report.unshift(...refundLines);
+  const lastTraining: TrainingLog[] = horses.flatMap(h => {
+    const old = before.find(v => v.id === h.id);
+    if (!old || old.retired) return [];
+    const session = sessions.get(h.id);
+    return [{
+      id: h.id, name: h.name, before: old.values, after: h.values, weeks: count, kind: kinds.get(h.id) ?? 'rest',
+      ...(session ? { session: session.name } : {}), ...(hurtNames.has(h.id) ? { injury: hurtNames.get(h.id) } : {}),
+      form: h.form, fatigue: h.fatigue,
+    }];
+  });
+  return { ...game, premium: undefined as Game['premium'], time, points, horses, cards, report, market: makeMarket(time), pregnancies, lastTraining, ...(giftReadyAt !== undefined ? { giftReadyAt } : {}) };
+}
+
+const menuKinds: TrainingKind[] = ['hill', 'wood', 'pool', 'pair', 'gate', 'rest', 'adjust'];
+/** 1週のメニューのうち、いちばん多い調教の種類（演出に使う） */
+export function dominantKind(sequence: number[]): TrainingKind {
+  const counts = new Map<TrainingKind, number>();
+  for (const index of sequence) {
+    const kind = menuKinds[index] ?? 'rest';
+    if (kind !== 'rest' && kind !== 'adjust') counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (best) return best[0];
+  return sequence.some(i => i === 6) ? 'adjust' : 'rest';
+}
+
+/** 有料調教を選ぶ／取り消す（代金は選んだ時点で払い、取り消すと全額戻る）。買えない場合は null */
+export function setPremium(game: Game, horseId: string, index: number | null, reserved = 0): Game | null {
+  const old = game.premium?.[horseId];
+  const refund = old === undefined ? 0 : premiumMenus[old]?.price ?? 0;
+  const next = { ...(game.premium ?? {}) };
+  delete next[horseId];
+  let points = game.points + refund;
+  if (index !== null) {
+    const m = premiumMenus[index];
+    if (!m || points - reserved < m.price) return null;
+    points -= m.price;
+    next[horseId] = index;
+  }
+  return { ...game, points, premium: Object.keys(next).length ? next : undefined };
 }
 
 // ───────── 出馬表 ─────────
@@ -349,7 +499,11 @@ export const prizeTable = [7_000_000, 5_900_000, 8_200_000, 11_900_000, 18_100_0
 const prizeShare = [1, 0.4, 0.25, 0.15, 0.1];
 export const prizeFor = (race: Race, rank: number) =>
   Math.round((race.prize ?? races.find(r => r.title === race.title)?.prize ?? prizeTable[race.level] ?? 0) * (prizeShare[rank] ?? 0));
-export const registrationFee = (race: Race) => Math.floor(prizeFor(race, 0) / 10_000) * 100;
+export const registrationFee = (race: Race) => race.level <= 1 ? 0 : Math.floor(prizeFor(race, 0) / 10_000) * 100;
+export const registrationFeeLabel = (race: Race) => {
+  const fee = registrationFee(race);
+  return fee ? formatYen(fee) : '無料';
+};
 export const horseName = (game: Game, id: string, fallback: string) => game.horses.find(h => h.id === id)?.name ?? game.soldHorses.find(s=>s.horse.id===id)?.horse.name ?? fallback;
 const KEEP_TIMELINE = 30;
 
@@ -405,11 +559,16 @@ export function runRace(game: Game, race: Race, card: Card, random: Random = Mat
   const cards = { ...game.cards };
   delete cards[key];
   const history = [result, ...game.history.map((r, i) => (i + 1 >= KEEP_TIMELINE && r.timeline.length ? { ...r, timeline: [] } : r))];
+  const owed = game.debt ?? 0;
+  const repayment = Math.min(owed, Math.floor(prize * LOAN_REPAY_RATE));
+  if (repayment) report.unshift('借入返済 -' + formatYen(repayment));
   return {
     result,
     game: {
       ...game, horses, cards, history,
-      points: Math.max(0, game.points - card.entries.filter(e => e.owned).reduce((sum, e) => sum + jockeyOf(e.jockeyId).fee, 0)) + prize + returned, prize: game.prize + prize, returned: game.returned + returned,
+      points: Math.max(0, game.points - card.entries.filter(e => e.owned).reduce((sum, e) => sum + jockeyOf(e.jockeyId).fee, 0)) + prize - repayment + returned,
+      prize: game.prize + prize, returned: game.returned + returned,
+      debt: owed - repayment,
       report: report.length ? [...report, ...game.report] : game.report,
     },
   };

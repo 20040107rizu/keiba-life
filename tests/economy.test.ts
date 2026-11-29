@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, cardFor, eligible, initialGame, prizeFor, registrationFee, runRace, week, year } from '../lib/game';
-import { expansionPrice, formatYen } from '../lib/economy';
+import { advance, canTakeLoan, premiumMenus, setPremium, cardFor, eligible, initialGame, prizeFor, registrationFee, runRace, takeLoan, week, year } from '../lib/game';
+import { BOARDING_FEE, expansionPrice, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD } from '../lib/economy';
 import { friendPrizes } from '../lib/league';
 import { races } from '../lib/races';
 import { seeded } from '../lib/random';
@@ -50,7 +50,8 @@ test('race prize shares, fees, jockeys and league winnings use the same race', (
  assert.equal(friendPrizes({...result, order:[{...result.order[0],ownerId:'friend',horse:{...h,id:'friend:friend:'+h.id}}]})[0].prize,7_000_000);
  assert.equal(prizeFor(debut,4),700_000);
  assert.equal(prizeFor(debut,5),0);
- assert.equal(registrationFee(debut),70_000);
+ assert.equal(registrationFee(debut),0);
+ assert.equal(registrationFee(races.find(r=>r.title==='1勝クラス（東京）')!),82_000);
  assert.equal(prizeFor(races.find(r=>r.title==='有馬記念')!,0),500_000_000);
  assert.equal(formatYen(120_000_000,true),'1.2億円');
  assert.equal(expansionPrice(10),5_000_000);
@@ -61,9 +62,10 @@ test('weekly boarding has a zero floor and three-year-olds have two calendar sea
  const game=initialGame();
  const id=game.horses[0].id;
  const next = advance(game,1,id,seeded('weekly'));
- assert.equal(next.points,29_850_000);
+ assert.equal(next.points,30_350_000);
  assert.equal(next.report[0],'預託料 -150,000円');
- assert.equal(advance({...game,points:25},2,id).points,0);
+ assert.equal(next.report[1],'オーナー手当 +500,000円');
+ assert.equal(advance({...game,points:25},2,id).points,700_025);
  let clock={...game, horses:[game.horses[0]],points:0};
  const random=seeded('career');
  const debutSeasons: number[] = [];
@@ -183,4 +185,97 @@ test('race playback preserves launch delays, real finish times and late overtake
  assert.equal(playback.field(playback.winner)[0].distance,race.distance);
  assert.ok(playback.field(playback.winner-.01).every(h=>h.distance<race.distance));
  assert.deepEqual(migrate(JSON.parse(serialize({...game,history:[result]}))).history[0].finishTimes,result.finishTimes);
+});
+
+test('maiden and debut races are free to enter, higher classes are not', () => {
+ const maiden = races.find(r => r.title === '3歳未勝利')!;
+ const graded = races.find(r => r.title === '皐月賞')!;
+ assert.equal(maiden.level, 1);
+ assert.equal(registrationFee(maiden), 0);
+ assert.ok(registrationFee(graded) > 0);
+});
+
+test('a broke stable with no racing horses receives a relief horse and can take a loan', () => {
+ const game = { ...initialGame(), points: 0, horses: [] as ReturnType<typeof initialGame>['horses'] };
+ const next = advance(game, 1, '', seeded('relief'));
+ assert.equal(next.points, OWNER_ALLOWANCE);
+ assert.equal(next.horses.length, 1);
+ assert.equal(next.horses[0].rarity, 0);
+ assert.equal(next.horses[0].purchasePrice, 0);
+ assert.ok(next.report.some(line => line.includes('知り合いの牧場から預かった')));
+ assert.equal(next.giftReadyAt, next.time + RELIEF_COOLDOWN);
+
+ const skipped = advance(game, 3, '', seeded('skip'));
+ assert.equal(skipped.horses.length, 1);
+ assert.equal(skipped.points, OWNER_ALLOWANCE * 3 - BOARDING_FEE * 2);
+
+ const soldOut = { ...next, points: 200_000, horses: [] as typeof next.horses, giftReadyAt: next.giftReadyAt };
+ const tooSoon = advance(soldOut, 1, '', seeded('soon'));
+ assert.equal(tooSoon.horses.length, 0);
+
+ const ready = { ...soldOut, points: 200_000, giftReadyAt: soldOut.time };
+ const again = advance(ready, 1, '', seeded('again'));
+ assert.equal(again.horses.length, 1);
+
+ const broke = { ...initialGame(), points: 400_000 };
+ assert.equal(canTakeLoan(broke), true);
+ const borrowed = takeLoan(broke);
+ assert.equal(borrowed.points, 400_000 + LOAN_AMOUNT);
+ assert.equal(borrowed.debt, LOAN_AMOUNT);
+ assert.equal(canTakeLoan(borrowed), false);
+ assert.equal(takeLoan(borrowed).points, borrowed.points);
+
+ const inDebt = { ...borrowed, time: debut.week, cards: { ['1-3-'+debut.title]: { registered: borrowed.horses[0].id, jockeyId: 'apprentice', entries: [], tickets: [] } } };
+ const card = cardFor(inDebt, debut);
+ const { game: settled, result } = runRace(inDebt, debut, card, seeded('repay'));
+ const expected = Math.min(LOAN_AMOUNT, Math.floor(result.prize * LOAN_REPAY_RATE));
+ assert.equal(settled.debt, LOAN_AMOUNT - expected);
+ if (result.prize) assert.ok(settled.report[0].startsWith('借入返済 -'));
+ assert.equal(settled.points, inDebt.points + result.prize - expected);
+
+ const cooled = { ...borrowed, debt: 0, points: RELIEF_THRESHOLD - 1, time: borrowed.loanReadyAt ?? 0 };
+ assert.equal(canTakeLoan(cooled), true);
+ const early = { ...borrowed, debt: 0, points: RELIEF_THRESHOLD - 1, time: (borrowed.loanReadyAt ?? 1) - 1 };
+ assert.equal(canTakeLoan(early), false);
+
+ const loaded = migrate(JSON.parse(serialize(settled)));
+ assert.equal(loaded.debt, settled.debt);
+ assert.equal(migrate({ version: 6, game: initialGame() }).debt, undefined);
+});
+
+test('paid training is charged when chosen, refundable, and raises abilities more than a normal week', async () => {
+ const base = initialGame();
+ const id = base.horses[0].id;
+ const game = { ...base, points: 10_000_000 };
+ const picked = setPremium(game, id, 0)!;
+ assert.equal(picked.points, 10_000_000 - premiumMenus[0].price);
+ assert.equal(setPremium(picked, id, null)!.points, 10_000_000);
+ assert.equal(setPremium(picked, id, 3)!.points, 10_000_000 - premiumMenus[3].price);
+ assert.equal(setPremium({ ...game, points: 100_000 }, id, 0), null);
+ assert.equal(setPremium({ ...game, points: 1_000_000 }, id, 0, 500_000), null);
+
+ let normal = 0, paid = 0;
+ for (let s = 0; s < 40; s++) {
+  const a = advance(game, 1, id, seeded('n' + s)).lastTraining!.find(l => l.id === id)!;
+  const b = advance(picked, 1, id, seeded('n' + s)).lastTraining!.find(l => l.id === id)!;
+  normal += a.after.reduce((x, v, i) => x + v - a.before[i], 0);
+  paid += b.after.reduce((x, v, i) => x + v - b.before[i], 0);
+  assert.equal(b.kind, 'hill');
+  assert.equal(b.session, premiumMenus[0].name);
+ }
+ assert.ok(paid > normal * 1.3, 'paid ' + paid + ' normal ' + normal);
+ const after = advance(picked, 1, id, seeded('once'));
+ assert.equal(after.premium, undefined);
+ assert.ok(after.report.some(line => line.includes('有料調教：' + premiumMenus[0].name)));
+ assert.ok(after.report.some(line => /（計 \+\d+）/.test(line)));
+
+ const hurt = { ...picked, horses: picked.horses.map(h => h.id === id ? { ...h, injury: 2 } : h) };
+ const refunded = advance(hurt, 1, id, seeded('hurt'));
+ assert.equal(refunded.points, hurt.points + premiumMenus[0].price + 500_000 - 150_000);
+ assert.ok(refunded.report[0].includes('返金'));
+
+ const loaded = migrate(JSON.parse(serialize(advance(game, 1, id, seeded('save')))));
+ assert.equal(loaded.lastTraining!.length, 3);
+ assert.equal(migrate(JSON.parse(serialize(picked))).premium![id], 0);
+ assert.equal(migrate({ version: 6, game: initialGame() }).lastTraining, undefined);
 });
