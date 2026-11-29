@@ -1298,3 +1298,6 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 
 /* 見出し横の小さいリンク（勝負服・友だちと対戦）も指で押しやすく */
 .section-head button{min-height:40px;padding:0 6px;margin:-8px -6px}
+/* 購入金額のボタン（+1,000など）は指で押しやすい高さ 44px */
+.stake-chips button,.ticket-dock .stake-chips button{min-height:44px;padding-inline:10px}
+

@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
-import { breederGachaPrice, formatYen, gachaPrice, itemGachaPrice } from '../lib/economy';
-import { BREEDER_RATES, ITEMS, PICKUP_COUNT, PICKUP_WEEKS, breederBase, isSpecialPickup, pickupFor, pickupRates } from '../lib/gacha';
-import { breederGachaOdds, horseGachaOdds, itemGachaOdds, pickupGachaOdds } from '../lib/gacha-odds';
+import { formatYen, gachaPrice, itemGachaPrice } from '../lib/economy';
+import { ITEMS, PICKUP_COUNT, PICKUP_WEEKS, isSpecialPickup, pickupFor, pickupRates } from '../lib/gacha';
+import { horseGachaOdds, itemGachaOdds, pickupGachaOdds } from '../lib/gacha-odds';
 import { OddsList } from './gacha-odds';
 import { aptitudes, rarity, stats, styles, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
 import { classes, type Race } from '../lib/races';
@@ -238,7 +238,6 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
   const room = game.stableCap - activeCount - game.pregnancies.length;
   const pickup = pickupFor(game.time);
   const owned = ITEMS.filter(i => game.items?.[i.id]);
-  const rarityRates = (ssr: number, sr: number) => <dl className="rate-list"><div><dt>SSR</dt><dd>{pct(ssr)}</dd></div><div><dt>SR</dt><dd>{pct(sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - ssr - sr)}</dd></div></dl>;
   const horseActions = (kind: GachaKind, price: (n: number) => number, pick?: number) => [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(price(n), true), run: () => onDraw(kind, n, pick) }));
   const items: ShopItem[] = [
     { id: 'horse', name: '新馬ガチャ', image: '/shop/newhorse.webp', say: '新しい仲間をGETしよう！！',
@@ -254,12 +253,7 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
         <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。ピックアップの12頭は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・ほかのピックアップ・セリには出ません）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p>
         <OddsList odds={pickupGachaOdds(game.time, k)} /></>,
       actions: horseActions('pickup', gachaPrice, k) }; }),
-    { id: 'breeder', name: '繁殖馬ガチャ', image: '/shop/breeding.webp', say: '配合の親になる名馬を迎えよう！',
-      rates: <><p className="muted">引退した繁殖牝馬か種牡馬（半々）が1頭ずつ来ます。配合で父・母に選べます（自分の種牡馬は種付け料なし）。厩舎の頭数には数えません。</p>
-        {rarityRates(BREEDER_RATES.ssr, BREEDER_RATES.sr)}
-        <dl className="rate-list"><div><dt>能力の目安</dt><dd>R {breederBase[0]}〜・SR {breederBase[1]}〜・SSR {breederBase[2]}〜</dd></div></dl>
-        <OddsList odds={breederGachaOdds(game.horses.map(x => x.name))} /></>,
-      actions: horseActions('breeder', breederGachaPrice) },
+    // 繁殖馬ガチャは v16.23 で廃止（引いた繁殖馬はそのまま配合に使える。drawBreeders はセーブ互換・テスト用に残す）
     { id: 'item', name: 'アイテムガチャ', image: '/shop/training.webp', say: owned.length ? '持ち物：' + owned.map(i => i.name + '×' + game.items![i.id]).join('、') : 'レアなエサや調教券が手に入る！',
       rates: <><p className="muted">エサは厩舎の馬の調教画面で与えると、すぐ効きます（調教画面の「エサを買う」でお金でも買えます）。調教券は有料調教を選ぶときに、代金の代わりに使えます。</p>
         <OddsList odds={itemGachaOdds()} unit="品" /></>,

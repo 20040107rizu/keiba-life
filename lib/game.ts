@@ -1,5 +1,5 @@
 import { cpuNames, horseNames, pickupHorseNames, ssrCoat, ssrSex, starterNames } from './roster';
-import { BOARDING_FEE, DEFAULT_STABLE_CAP, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD } from './economy';
+import { BOARDING_FEE, DEFAULT_STABLE_CAP, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD, START_ALLOWANCE } from './economy';
 import { automaticJockey, jockeyOf } from './jockeys';
 // lib/game.ts
 // ゲームロジック本体（UIから使う関数・型はすべてここから export）
@@ -691,6 +691,9 @@ export function runRace(game: Game, race: Race, card: Card, random: Random = Mat
   const returned = payouts.reduce((a, b) => a + b, 0);
   const notes = [...sim.notes];
   const report: string[] = [];
+  const starters = order.filter(e => e.owned).length;
+  const startPay = starters * START_ALLOWANCE;
+  if (startPay) report.push('出走手当 +' + formatYen(startPay));
 
   const horses = game.horses.map(h => {
     const index = order.findIndex(e => e.owned && e.horse.id === h.id);
@@ -732,7 +735,7 @@ export function runRace(game: Game, race: Race, card: Card, random: Random = Mat
     result,
     game: {
       ...game, horses, cards, history,
-      points: Math.max(0, game.points - card.entries.filter(e => e.owned).reduce((sum, e) => sum + jockeyOf(e.jockeyId).fee, 0)) + prize - repayment + returned,
+      points: Math.max(0, game.points - card.entries.filter(e => e.owned).reduce((sum, e) => sum + jockeyOf(e.jockeyId).fee, 0)) + prize - repayment + returned + startPay,
       prize: game.prize + prize, returned: game.returned + returned,
       debt: owed - repayment,
       report: report.length ? [...report, ...game.report] : game.report,

@@ -12,11 +12,41 @@ import { simulateRace } from './race-engine';
 import type { Race } from './races';
 import { seeded, shuffle } from './random';
 import { cpuNames } from './roster';
-import { sanitizeHorse } from './storage';
+import { noteNames } from './names';
+import { plausibleHorse } from './sanity';
 
 export const CUP_TITLE = 'オーナーズカップ';
 /** 東京・芝2400m。1着10億円（有馬記念の1着5億円の2倍）。2〜5着は通常のレースと同じ割合 */
 export const CUP_RACE: Race = { week: 0, title: CUP_TITLE, venue: '東京', distance: 2400, surface: '芝', level: 8, prize: 1_000_000_000 };
+/**
+ * コースは毎週かわる（v16.23）：実際のJRAの大レースの舞台を順番に回る。発走時刻（週の番号）だけで決まるので、
+ * 誰の端末でも同じコースで計算される。2026年11月30日（月）の回が最初の 東京 芝2400m（それまでと同じ）。
+ */
+export const CUP_COURSES: { venue: string; surface: Race['surface']; distance: number; model: string }[] = [
+  { venue: '東京', surface: '芝', distance: 2400, model: 'ジャパンカップ' },
+  { venue: '中山', surface: '芝', distance: 2500, model: '有馬記念' },
+  { venue: '京都', surface: '芝', distance: 3200, model: '天皇賞（春）' },
+  { venue: '阪神', surface: '芝', distance: 1600, model: '阪神ジュベナイルフィリーズ' },
+  { venue: '東京', surface: 'ダート', distance: 1600, model: 'フェブラリーステークス' },
+  { venue: '阪神', surface: '芝', distance: 2200, model: '宝塚記念' },
+  { venue: '中山', surface: '芝', distance: 1200, model: 'スプリンターズステークス' },
+  { venue: '東京', surface: '芝', distance: 2000, model: '天皇賞（秋）' },
+  { venue: '中京', surface: 'ダート', distance: 1800, model: 'チャンピオンズカップ' },
+  { venue: '京都', surface: '芝', distance: 3000, model: '菊花賞' },
+  { venue: '東京', surface: '芝', distance: 1600, model: '安田記念' },
+  { venue: '中山', surface: '芝', distance: 2000, model: '皐月賞' },
+];
+/** 2026-11-30 0:00 JST の回の週番号（ここを1つ目のコースにする） */
+const CUP_FIRST_WEEK = 2969;
+/** その回のコース（レースの条件）。賞金・格は CUP_RACE と同じ */
+export function cupRace(raceAt: number): Race & { model: string } {
+  const week = Math.round((raceAt - CUP_OFFSET) / WEEK_MS);
+  const n = CUP_COURSES.length;
+  const c = CUP_COURSES[(((week - CUP_FIRST_WEEK) % n) + n) % n];
+  return { ...CUP_RACE, venue: c.venue, surface: c.surface, distance: c.distance, model: c.model };
+}
+/** 「東京 芝2400m」 */
+export const cupCourseLabel = (raceAt: number) => { const r = cupRace(raceAt); return r.venue + ' ' + r.surface + r.distance + 'm'; };
 /** フルゲート（frameOf が16頭まで） */
 export const CUP_GATE = 16;
 /** 登録が少ないときは、ほかの厩舎の馬（CPU）でこの頭数まで埋める */
@@ -70,9 +100,11 @@ export function cupSnapshot(horse: Horse, silks: Silks): Horse {
 /** 保存された登録を検証して読む（壊れたものは null） */
 export function parseCupEntry(userId: string, raw: Record<string, unknown>): CupEntry | null {
   try {
-    const horse = sanitizeHorse(typeof raw.horse === 'string' ? JSON.parse(raw.horse) : null, 0);
+    // 書き換えたデータのありえない能力は届く範囲に収める（誰の端末でも同じ値になるので結果は変わらない）
+    const horse = plausibleHorse(typeof raw.horse === 'string' ? JSON.parse(raw.horse) : null, 0);
     if (!horse) return null;
-    const nickname = typeof raw.nickname === 'string' && raw.nickname ? raw.nickname : 'ななし';
+    const nickname = typeof raw.nickname === 'string' && raw.nickname ? raw.nickname.slice(0, 20) : 'ななし';
+    noteNames([{ userId, nickname }]);
     const jockeyId = typeof raw.jockeyId === 'string' ? raw.jockeyId : apprentice.id;
     const updatedAt = typeof raw.updatedAt === 'number' ? raw.updatedAt : 0;
     return { userId, nickname, horse, jockeyId, updatedAt };
@@ -91,6 +123,7 @@ const originalId = (id: string) => id.split(':').slice(2).join(':');
  */
 export function cupField(raceAt: number, entries: CupEntry[], me?: string): Entry[] {
   const random = seeded('owners-cup:' + raceAt);
+  const race = cupRace(raceAt);
   const sorted = [...entries].sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
   const picked = shuffle(random, sorted).slice(0, CUP_GATE);
   const size = Math.max(CUP_MIN_FIELD, picked.length);
@@ -103,23 +136,24 @@ export function cupField(raceAt: number, entries: CupEntry[], me?: string): Entr
     if (known) used.add(e.jockeyId);
     const horse = { ...e.horse, id: cupId(e.userId, e.horse.id) };
     const number = gates[i];
-    return { number, frame: frameOf(number, size), horse, strength: strength(horse, CUP_RACE), owned: !!me && e.userId === me, ownerId: e.userId, owner: e.nickname, jockeyId: known ? e.jockeyId : apprentice.id };
+    return { number, frame: frameOf(number, size), horse, strength: strength(horse, race), owned: !!me && e.userId === me, ownerId: e.userId, owner: e.nickname, jockeyId: known ? e.jockeyId : apprentice.id };
   });
   for (let i = picked.length; i < size; i++) {
     const number = gates[i];
     const cpu = makeHorse('cup-' + raceAt + '-' + i, names[i % names.length], 0, CPU_BASE, random);
     cpu.age = 3 + Math.floor(random() * 4);
-    cpu.apt[2] = 4 + Math.floor(random() * 4);
-    cpu.apt[4] = 4 + Math.floor(random() * 4);
+    // その週のコースに合う適性（東京 芝2400m の週はそれまでと同じ 中距離・芝）
+    cpu.apt[race.distance <= 1400 ? 0 : race.distance <= 1800 ? 1 : race.distance <= 2400 ? 2 : 3] = 4 + Math.floor(random() * 4);
+    cpu.apt[race.surface === '芝' ? 4 : 5] = 4 + Math.floor(random() * 4);
     cpu.form = 1 + Math.floor(random() * 4);
     cpu.fatigue = Math.floor(random() * 30);
     cpu.level = 8;
-    runners.push({ number, frame: frameOf(number, size), horse: cpu, strength: strength(cpu, CUP_RACE), owned: false, jockeyId: automaticJockey(number) });
+    runners.push({ number, frame: frameOf(number, size), horse: cpu, strength: strength(cpu, race), owned: false, jockeyId: automaticJockey(number) });
   }
   return runners.sort((a, b) => a.number - b.number);
 }
 
-const simulate = (raceAt: number, field: Entry[]) => simulateRace(CUP_RACE, field, seeded('owners-cup-race:' + raceAt));
+const simulate = (raceAt: number, field: Entry[]) => simulateRace(cupRace(raceAt), field, seeded('owners-cup-race:' + raceAt));
 
 /** 結果を計算する（登録が1頭もなければ null＝その週は開催なし） */
 export function computeCup(raceAt: number, entries: CupEntry[]): CupResult | null {
@@ -144,6 +178,7 @@ export function parseCupResult(raw: Record<string, unknown>): CupResult | null {
       ...(typeof r.userId === 'string' ? { userId: r.userId, nickname: String(r.nickname ?? 'ななし') } : {}),
     }));
     const nums = (x: unknown) => (Array.isArray(x) ? x.map(Number).filter(Number.isFinite) : []);
+    noteNames(runners);
     return {
       raceAt: raw.raceAt, uids: [...new Set(runners.flatMap(r => (r.userId ? [r.userId] : [])))].sort(), runners,
       times: nums(v.times), margins: Array.isArray(v.margins) ? v.margins.map(String) : [], pace: Number(v.pace) || 0, size: Number(v.size) || runners.length,
@@ -168,7 +203,7 @@ export function cupReplay(result: CupResult, entries: CupEntry[], me?: string): 
   const odds = makeOdds(field, []);
   const mine = order.findIndex(e => e.owned);
   return {
-    key: 'cup:' + result.raceAt, race: CUP_RACE, order, payouts: [], tickets: [], prize: mine >= 0 ? prizeFor(CUP_RACE, mine) : 0,
+    key: 'cup:' + result.raceAt, race: cupRace(result.raceAt), order, payouts: [], tickets: [], prize: mine >= 0 ? prizeFor(CUP_RACE, mine) : 0,
     times: sim.times, finishTimes: sim.finishTimes, margins: sim.margins, timeline: sim.timeline, pace: sim.pace, notes: sim.notes,
     winOdds: field.map(e => odds(0, [e.number])),
   };

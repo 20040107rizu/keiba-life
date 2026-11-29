@@ -1,7 +1,7 @@
 import type { Entry, Game } from './game';
 
 // These fees, tiers and bonuses are part of the game, not contractual data.
-export const apprentice = { id: 'apprentice', name: '騎手なし（自厩舎見習い）', style: null, start: 0, position: 0, spurt: 0, fee: 0, level: 0 };
+export const apprentice = { id: 'apprentice', name: '自厩舎の見習い騎手', style: null, start: 0, position: 0, spurt: 0, fee: 0, level: 0 };
 export const jockeys = [
   { id: 'take', name: '武豊', style: 0, start: 3, position: 2, spurt: 2, fee: 1_500_000, level: 8 },
   { id: 'lemaire', name: 'C.ルメール', style: 1, start: 2, position: 3, spurt: 2, fee: 1_500_000, level: 8 },

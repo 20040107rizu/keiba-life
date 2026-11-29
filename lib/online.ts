@@ -18,7 +18,9 @@ import type { Firestore } from 'firebase/firestore';
 import type { Game, Horse, Result } from './game';
 import { MAIN_LEAGUE, leagueProgress, friendPrizes, publicHorses, sharedResult, type ReceivedPrize, type SharedResult, type StableSnapshot } from './league';
 import { summarize, type Summary } from './ranking';
-import { createLocalStorage, migrate, serialize, type GameStorage } from './storage';
+import { noteNames } from './names';
+import { PEER_TIME_MAX, plausibleHorses, plausibleMoney, plausibleSummary } from './sanity';
+import { backupStore, createLocalStorage, migrate, newestSave, noteRecovery, savedAtOf, serialize, type GameStorage } from './storage';
 
 const config = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -73,6 +75,7 @@ export async function currentProfile(): Promise<Profile | null> {
   if (!nickname) return null;
   if (snap.data()?.leagueId !== MAIN_LEAGUE) return signIn(nickname);
   context = { userId: user.uid, nickname, leagueId: MAIN_LEAGUE };
+  noteNames([{ userId: user.uid, nickname }]);
   return { userId: user.uid, nickname };
 }
 
@@ -86,6 +89,7 @@ export async function signIn(nickname: string): Promise<Profile> {
   const leagueId = MAIN_LEAGUE;
   await fs.setDoc(ref, { nickname: name, leagueId, updatedAt: Date.now() });
   context = { userId: user.uid, nickname: name, leagueId };
+  noteNames([{ userId: user.uid, nickname: name }]);
   return { userId: user.uid, nickname: name };
 }
 
@@ -175,19 +179,25 @@ export async function publishStable(game: Game) {
 export async function fetchStables(leagueId: string): Promise<StableSnapshot[]> {
   const { db, fs } = await firebase();
   const snap = await fs.getDocs(fs.collection(db, 'leagues', leagueId, 'stables'));
-  return snap.docs.filter(d => Number(d.data().completedRaces) >= 3 && Number(d.data().gameTime) >= 6).map(d => {
+  const list = snap.docs.filter(d => Number(d.data().completedRaces) >= 3 && Number(d.data().gameTime) >= 6).map(d => {
     const v = d.data();
-    let horses: Horse[] = [];
-    try { horses = typeof v.horses === 'string' ? (JSON.parse(v.horses) as Horse[]) : []; } catch { horses = []; }
+    const gameTime = Math.max(1, Math.min(PEER_TIME_MAX, Math.round(Number(v.gameTime) || 1)));
+    let raw: unknown = [];
+    try { raw = typeof v.horses === 'string' ? JSON.parse(v.horses) : []; } catch { raw = []; }
     const multiplier = v.currency === 'JPY' ? 1 : YEN_PER_POINT;
-    if (multiplier !== 1) horses = horses.map(h => ({ ...h, earnings: (h.earnings ?? 0) * multiplier }));
-    const summary = (v.summary ?? { prize: 0, g1: 0, spent: 0, returned: 0, bestPayout: 0, strongest: [], hot: [] }) as Summary;
+    if (multiplier !== 1 && Array.isArray(raw)) raw = raw.map(h => ({ ...h, earnings: (Number(h?.earnings) || 0) * multiplier }));
+    // ありえない値（書き換えたデータ）は届く範囲に収める（lib/sanity.ts）
+    const horses = plausibleHorses(raw, gameTime);
+    const s0 = (v.summary ?? {}) as Partial<Summary>;
+    const summary = plausibleSummary({ ...s0, prize: (Number(s0.prize) || 0) * multiplier, spent: (Number(s0.spent) || 0) * multiplier, returned: (Number(s0.returned) || 0) * multiplier, bestPayout: (Number(s0.bestPayout) || 0) * multiplier }, gameTime);
+    const names = v.names && typeof v.names === 'object' ? Object.fromEntries(Object.entries(v.names as Record<string, unknown>).slice(0, 2000).map(([id, name]) => [id.slice(3), String(name).slice(0, 30)])) : undefined;
     return {
-      userId: d.id, nickname: String(v.nickname ?? 'ななし'), silks: v.silks, horses, names: v.names ? Object.fromEntries(Object.entries(v.names as Record<string,string>).map(([id,name])=>[id.slice(3),name])) : undefined,
-      summary: { ...summary, prize: summary.prize * multiplier, spent: summary.spent * multiplier, returned: summary.returned * multiplier, bestPayout: summary.bestPayout * multiplier },
-      gameTime: Number(v.gameTime ?? 1), updatedAt: Number(v.updatedAt ?? 0),
+      userId: d.id, nickname: String(v.nickname ?? 'ななし').slice(0, 20), silks: v.silks, horses, names,
+      summary, gameTime, updatedAt: Number(v.updatedAt ?? 0),
     };
   });
+  noteNames(list);
+  return list;
 }
 
 /** リーグの書き込みに使う接続（ログインしていなければ null）。オーナーズカップ（lib/cup-online.ts）が使う */
@@ -215,12 +225,15 @@ export async function fetchFeed(leagueId: string, count = 30): Promise<SharedRes
   const { db, fs } = await firebase();
   const q = fs.query(fs.collection(db, 'leagues', leagueId, 'results'), fs.orderBy('createdAt', 'desc'), fs.limit(count));
   const snap = await fs.getDocs(q);
-  return snap.docs.map(d => {
+  const list = snap.docs.map(d => {
     const value = d.data() as Omit<SharedResult, 'id'> & { currency?: string };
     const rate = value.currency === 'JPY' ? 1 : YEN_PER_POINT;
-    return { ...value, id: d.id, prize: value.prize * rate,
-      tickets: value.tickets.map(t => ({ ...t, stake: t.stake * rate, payout: t.payout * rate })) };
+    const money = plausibleMoney((Number(value.prize) || 0) * rate, (Array.isArray(value.tickets) ? value.tickets : []).map(t => ({ ...t, stake: (Number(t?.stake) || 0) * rate, payout: (Number(t?.payout) || 0) * rate })));
+    const order = (Array.isArray(value.order) ? value.order : []).slice(0, 18).map(o => ({ ...o, name: String(o?.name ?? '').slice(0, 30), owner: o?.owner == null ? null : String(o.owner).slice(0, 20) }));
+    return { ...value, id: d.id, nickname: String(value.nickname ?? 'ななし').slice(0, 20), order, ...money };
   });
+  noteNames(list.flatMap(r => [{ userId: r.userId, nickname: r.nickname }, ...r.order.map(o => ({ userId: o.ownerId, nickname: o.owner }))]));
+  return list;
 }
 
 /** 友だちのレースで自分の馬が獲った賞金を受け取る（二重に受け取らないようトランザクションで claimed にする） */
@@ -249,9 +262,6 @@ export async function claimPrizes(): Promise<ReceivedPrize[]> {
 }
 
 // ───────── セーブ（端末＋クラウド） ─────────
-const savedAtOf = (text: string | null) => {
-  try { return text ? String((JSON.parse(text) as { savedAt?: string }).savedAt ?? '') : ''; } catch { return ''; }
-};
 /** Firestore の1ドキュメント上限（1MB）に収まるよう、大きすぎるときは古い履歴を削る */
 function cloudText(game: Game) {
   const text = serialize(game);
@@ -266,6 +276,7 @@ function cloudText(game: Game) {
 export function createSyncedStorage(userId: string, onError?: () => void): GameStorage {
   const local = createLocalStorage(SAVE_KEY);
   let pending: Game | null = null;
+  let ownerKept = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const flush = async () => {
     clearTimeout(timer);
@@ -286,26 +297,42 @@ export function createSyncedStorage(userId: string, onError?: () => void): GameS
   }
   return {
     async load() {
-      const owner = window.localStorage.getItem(SAVE_KEY + '-owner');
-      const localText = owner && owner !== userId ? null : window.localStorage.getItem(SAVE_KEY);
+      // 端末（localStorage）・予備（IndexedDB）・クラウドのうち、いちばん新しいものを使い、欠けた・古い方を書き直す（v16.23）
+      let owner: string | null = null;
+      let localText: string | null = null;
+      try {
+        owner = window.localStorage.getItem(SAVE_KEY + '-owner');
+        localText = owner && owner !== userId ? null : window.localStorage.getItem(SAVE_KEY);
+      } catch { /* localStorage が使えない */ }
+      const backup = backupStore();
+      const spareOwner = await backup.get(SAVE_KEY + '-owner');
+      const spareText = spareOwner && spareOwner !== userId ? null : await backup.get(SAVE_KEY);
+      let remoteText: string | null = null;
       try {
         const { db, fs } = await firebase();
         const remote = (await fs.getDoc(fs.doc(db, 'saves', userId))).data() as { data?: string } | undefined;
-        if (remote?.data && (!localText || savedAtOf(remote.data) > savedAtOf(localText))) {
-          try { window.localStorage.setItem(SAVE_KEY, remote.data); } catch { /* 容量不足は無視 */ }
-          return migrate(JSON.parse(remote.data));
-        }
+        remoteText = typeof remote?.data === 'string' ? remote.data : null;
       } catch {
         // オフラインなどは端末のデータで続ける
       }
-      return owner && owner !== userId ? migrate(undefined) : local.load();
+      const pick = newestSave([{ source: 'device', text: localText }, { source: 'backup', text: spareText }, { source: 'cloud', text: remoteText }]);
+      if (!pick) return migrate(undefined);
+      if (pick.text !== localText) {
+        try { window.localStorage.setItem(SAVE_KEY, pick.text); window.localStorage.setItem(SAVE_KEY + '-owner', userId); } catch { /* 容量不足は無視 */ }
+      }
+      if (pick.text !== spareText) {
+        void backup.put(SAVE_KEY, pick.text).then(() => backup.put(SAVE_KEY + '-owner', userId)).catch(() => undefined);
+      }
+      if (pick.source !== 'device' && Number.isNaN(savedAtOf(localText))) noteRecovery(pick.source);
+      try { return migrate(JSON.parse(pick.text)); } catch { return migrate(undefined); }
     },
     async save(game) {
       // 端末に保存できなくても（容量不足など）クラウドには保存する
       pending = game;
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), 2500);
-      window.localStorage.setItem(SAVE_KEY + '-owner', userId);
+      try { window.localStorage.setItem(SAVE_KEY + '-owner', userId); } catch { /* 容量不足 */ }
+      if (!ownerKept) { ownerKept = true; void backupStore().put(SAVE_KEY + '-owner', userId).catch(() => { ownerKept = false; }); }
       await local.save(game);
     },
   };

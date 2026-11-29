@@ -25,6 +25,20 @@ service cloud.firestore {
     }
     function nickname(n) { return n is string && n.size() >= 1 && n.size() <= 20; }
     function data() { return request.resource.data; }
+    // ありえない値の大まかな上限（読む側 lib/sanity.ts がさらに細かく切る）。ふつうのプレイでは届かない大きさ
+    function plausibleStable() {
+      return (!('gameTime' in data()) || (data().gameTime is int && data().gameTime <= 52000))
+        && (!('completedRaces' in data()) || (data().completedRaces is int && data().completedRaces <= 100000))
+        && (!('summary' in data()) || (data().summary is map
+          && (!('prize' in data().summary) || (data().summary.prize is number && data().summary.prize >= 0 && data().summary.prize < 1000000000000000))
+          && (!('g1' in data().summary) || (data().summary.g1 is int && data().summary.g1 >= 0 && data().summary.g1 <= 52000))));
+    }
+    function plausibleResult() {
+      return nickname(data().nickname)
+        && data().order is list && data().order.size() <= 18
+        && data().tickets is list && data().tickets.size() <= 500
+        && data().prize is number && data().prize >= 0 && data().prize <= 2000000000;
+    }
 
     match /users/{uid} {
       allow read, delete: if isMe(uid);
@@ -82,7 +96,8 @@ service cloud.firestore {
             && data().gameTime is int && data().gameTime >= 6
             && data().nickname == get(/databases/$(database)/documents/users/$(uid)).data.nickname))
           && data().horses is string && data().horses.size() < 500000
-          && nickname(data().nickname);
+          && nickname(data().nickname)
+          && plausibleStable();
         allow delete: if isMe(uid);
       }
 
@@ -91,7 +106,8 @@ service cloud.firestore {
         allow read: if canReadLeague(leagueId);
         allow create: if canPostLeague(leagueId)
           && data().userId == request.auth.uid
-          && data().createdAt is number;
+          && data().createdAt is number
+          && plausibleResult();
         allow update, delete: if false;
       }
 

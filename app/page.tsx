@@ -14,7 +14,7 @@ import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
 import { EntryInfo, HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
 import { registrationPreview } from '../lib/registration-preview';
 import { races, type Race } from '../lib/races';
-import { gameStorage, setGameStorage } from '../lib/storage';
+import { gameStorage, setGameStorage, takeRecovery } from '../lib/storage';
 import { ageLabel, retiredLabel } from '../lib/breeding';
 import { applyPrizes, leagueProgress, withFriends, type SharedResult, type StableSnapshot } from '../lib/league';
 import { claimPrizes, cleanNickname, createSyncedStorage, currentProfile, fetchFeed, fetchStables, issueTransferCode, loadLeague, onlineConfigured, postResult, publishNow, publishStable, restoreTransfer, savedTransferCode, signIn, type OnlineState, type Profile } from '../lib/online';
@@ -115,6 +115,8 @@ export default function Page(){
   setRaceAudioMode(readDevice<RaceAudioMode>('raceAudioMode','both'));
   setTrainingReviewed(readDevice('training', 0));
   setMarketSeen(readDevice('marketSeen', 0));
+  // ブラウザーに「このサイトのデータは消さないで」と頼む（対応していない・断られても遊べる。画面には何も出さない）
+  try{void navigator.storage?.persist?.().catch(()=>false);}catch{/* なし */}
   let profile:Profile|null=null;
   if(onlineConfigured){
    try{profile=await currentProfile();}catch{profile=null;}
@@ -122,6 +124,12 @@ export default function Page(){
   }
   const loaded=await gameStorage.load();
   setGame(loaded);
+  const recovered=takeRecovery();
+  if(recovered){
+   const message=recovered==='cloud'?'クラウドのバックアップからセーブを復元しました。':'端末内の予備のコピーからセーブを復元しました。';
+   inbox.add([{id:'save-restored:'+Date.now(),title:'セーブを復元しました',detail:message,target:'home'}]);
+   setTimeout(()=>notify(message),1800);
+  }
   const name=profile?.nickname??readDevice<string>('nickname','');
   setNickname(name);setNameDraft(name);
   if(name&&!loaded.tutorialDone)setCoach(0);
@@ -136,6 +144,13 @@ export default function Page(){
  useEffect(()=>{
   // 最初の履歴は Next.js のもの（__NA）なので書き換えない。keibaView がなければホーム
   const onPop=(e:PopStateEvent)=>{
+   // シート（出走登録・馬の成績など）やガチャの演出が開いていれば、画面は変えずにそれを閉じる
+   const sheet=Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).pop();
+   if(sheet){
+    sheet.dispatchEvent(new Event('cancel',{cancelable:true}));
+    try{window.history.pushState({keibaView:viewRef.current},'');}catch{/* なし */}
+    return;
+   }
    const target=(e.state?.keibaView as View|undefined)??'home';
    if(viewRef.current==='watch'){try{window.history.pushState({keibaView:'watch'},'');}catch{/* なし */}return;}
    viewRef.current=target;setView(target);setBulkPlan(undefined);setSelected([]);window.scrollTo(0,0);
@@ -143,13 +158,6 @@ export default function Page(){
   window.addEventListener('popstate',onPop);
   return ()=>window.removeEventListener('popstate',onPop);
  },[]);
- // 引き継ぎコードがないままだと、ブラウザーのデータが消えたとき（iPhoneのSafariは長く開かないと消えることがある・機種変更）にセーブを戻せない。少し遊んだら一度だけ知らせる
- const uid=online?.profile.userId;
- useEffect(()=>{
-  if(!uid||transfer||(game?.history.length??0)<3)return;
-  inbox.add([{id:'transfer-reminder:'+uid,title:'引き継ぎコードを発行しておきましょう',detail:'機種変更やブラウザーのデータ削除のあとでも、コードがあれば今のセーブを戻せます。メニュー →「アカウント」から発行できます。',target:'settings'}]);
- // eslint-disable-next-line react-hooks/exhaustive-deps
- },[uid,transfer,game?.history.length]);
  useEffect(()=>{
   if(process.env.NODE_ENV!=='production')return;
   // 新しい版の確認：/version.json（no-store）が自分の版と違えば、SW更新＋古いキャッシュ削除＋再読み込み。
@@ -357,8 +365,7 @@ export default function Page(){
   <button type="button" className="text-button" onClick={()=>{setRestoring(false);setAccountError('');}}>戻る</button>
  </form>;
  if(!nickname)return <main className="first-run"><h1>競馬ライフ</h1><p>リーグで使う名前を登録しましょう。</p>{restoring?restoreForm:accountForm}
-  {onlineConfigured&&!restoring&&<><button className="button outline" onClick={()=>setRestoring(true)}>引き継ぎコードを使う</button>
-   <p className="muted first-run-note">Safari とホーム画面に追加したアプリ、別のスマホでは、セーブが別々になります。前に遊んだ方の「メニュー → アカウント」で引き継ぎコードを発行して、ここに入力してください。</p></>}
+  {onlineConfigured&&!restoring&&<><button className="button outline" onClick={()=>setRestoring(true)}>引き継ぎコードを使う</button></>}
   {accountError&&<p className="danger" role="alert">{accountError}</p>}
  </main>;
  const state=game;
@@ -817,7 +824,7 @@ export default function Page(){
      <option value="both">実況と場内音</option><option value="voice">実況だけ</option><option value="ambient">場内音だけ</option>
     </select></label><button className="button outline" onClick={startCoach}>チュートリアルをもう一度見る</button><button className="button outline" onClick={()=>go('credits')}>クレジット</button></section>}
    {view==='settings'&&<section className="card"><h2>アカウント</h2>{accountForm}
-    {onlineConfigured&&<><h3>引き継ぎコード</h3><p className="muted">別のブラウザーやホーム画面版で同じセーブを開けます。コードは自分だけで保管してください。</p>
+    {onlineConfigured&&<><h3>セーブ</h3><p className="muted">遊ぶたびに自動で、この端末とクラウドに保存されます。</p><h3>引き継ぎコード（使わなくても大丈夫）</h3><p className="muted">別のブラウザーやスマホで同じセーブを開きたいときだけ使います。コードは自分だけで保管してください。</p>
      {transfer?<><textarea className="transfer-code" aria-label="発行済みの引き継ぎコード" readOnly value={transfer} onFocus={e=>e.target.select()}/><button className="button outline" onClick={()=>void navigator.clipboard?.writeText(transfer).then(()=>notify('コピーしました。'),()=>notify('コードを選択してコピーしてください。'))}>コピー</button></>:<button className="button outline" disabled={busy||!online} onClick={()=>void act(async()=>{setTransfer(await issueTransferCode(state));})}>引き継ぎコードを発行</button>}
      {restoring?restoreForm:<button className="button outline" onClick={()=>setRestoring(true)}>別のセーブを引き継ぐ</button>}</>}
     {accountError&&<p className="danger" role="alert">{accountError}</p>}</section>}

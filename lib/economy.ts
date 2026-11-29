@@ -1,5 +1,7 @@
 export const BOARDING_FEE = 50_000;
 export const OWNER_ALLOWANCE = 500_000;
+/** 出走手当（実際のJRAと同じく、着順に関係なく自分の馬が1回走るごとに出る。v16.23）。預託料が手当を上回る大きな厩舎でも、走らせれば所持金が0のまま動かなくならない */
+export const START_ALLOWANCE = 400_000;
 export const RELIEF_THRESHOLD = 1_000_000;
 export const LOAN_AMOUNT = 10_000_000;
 export const LOAN_REPAY_RATE = 0.2;

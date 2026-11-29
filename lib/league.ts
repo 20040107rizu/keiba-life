@@ -3,6 +3,7 @@ import { cpuNames } from './roster';
 // リーグ（友だち対戦）の計算部分。通信はしない（lib/online.ts が Firebase とやりとりする）
 import { horseName, eligible, prizeFor, raceKey, strength, type Card, type Entry, type Game, type Horse, type Result, type Silks } from './game';
 import { seeded, shuffle } from './random';
+import { displayName } from './names';
 import type { Race } from './races';
 import type { Summary } from './ranking';
 
@@ -16,7 +17,7 @@ const MAX_PER_FRIEND = 2;
 export const friendHorseId = (userId: string, horseId: string) => 'friend:' + userId + ':' + horseId;
 const friendEntry = (base: Entry, f: StableSnapshot, h: Horse, race: Race): Entry => {
   const horse = { ...h, id: friendHorseId(f.userId, h.id) };
-  return { number: base.number, frame: base.frame, horse, strength: strength(horse, race), owned: false, ownerId: f.userId, owner: f.nickname, jockeyId: base.jockeyId };
+  return { number: base.number, frame: base.frame, horse, strength: strength(horse, race), owned: false, ownerId: f.userId, owner: displayName(f.userId, f.nickname), jockeyId: base.jockeyId };
 };
 
 /** CPU馬の馬名が登録馬や共有馬とかぶらないようにする。馬番や馬IDは維持する。 */

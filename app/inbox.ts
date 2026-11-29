@@ -27,7 +27,10 @@ export function useInbox() {
  const [items, setItems] = useState<Alert[]>([]);
  const current = useRef<Alert[]>([]);
  useEffect(() => {
-  current.current = readDevice('inbox', []);
+  // v16.23 で引き継ぎコードの催促はやめた（セーブは自動でクラウドと端末の2か所に残る）。以前の通知は消す
+  const stored = readDevice<Alert[]>('inbox', []);
+  current.current = stored.filter(alert => !alert.id.startsWith('transfer-reminder:'));
+  if (current.current.length !== stored.length) writeDevice('inbox', current.current);
   setItems(current.current);
  }, []);
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { advance, canTakeLoan, premiumMenus, setPremium, cardFor, eligible, initialGame, prizeFor, registrationFee, runRace, takeLoan, week, year } from '../lib/game';
-import { BOARDING_FEE, expansionPrice, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD } from '../lib/economy';
+import { BOARDING_FEE, START_ALLOWANCE, expansionPrice, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD } from '../lib/economy';
 import { friendPrizes } from '../lib/league';
 import { races } from '../lib/races';
 import { seeded } from '../lib/random';
@@ -45,7 +45,7 @@ test('race prize shares, fees, jockeys and league winnings use the same race', (
  assert.equal(new Set(card.entries.map(e => e.jockeyId)).size, card.entries.length);
  const {game: settled,result} = runRace(registered, debut, card, seeded('test'));
  const finish = result.order.findIndex(e => e.owned);
- assert.equal(settled.points, game.points - 300_000 + prizeFor(debut,finish));
+ assert.equal(settled.points, game.points - 300_000 + prizeFor(debut,finish) + START_ALLOWANCE, "出走手当も入る");
  assert.equal(result.prize,prizeFor(debut,finish));
  assert.equal(friendPrizes({...result, order:[{...result.order[0],ownerId:'friend',horse:{...h,id:'friend:friend:'+h.id}}]})[0].prize,7_000_000);
  assert.equal(prizeFor(debut,4),700_000);
@@ -231,7 +231,7 @@ test('a broke stable with no racing horses receives a relief horse and can take 
  const expected = Math.min(LOAN_AMOUNT, Math.floor(result.prize * LOAN_REPAY_RATE));
  assert.equal(settled.debt, LOAN_AMOUNT - expected);
  if (result.prize) assert.ok(settled.report[0].startsWith('借入返済 -'));
- assert.equal(settled.points, inDebt.points + result.prize - expected);
+ assert.equal(settled.points, inDebt.points + result.prize - expected + START_ALLOWANCE);
 
  const cooled = { ...borrowed, debt: 0, points: RELIEF_THRESHOLD - 1, time: borrowed.loanReadyAt ?? 0 };
  assert.equal(canTakeLoan(cooled), true);
@@ -399,7 +399,7 @@ test('tickets on a race with your own horse, including tickets on that horse, pa
    assert.equal(result.payouts[i], hit ? Math.round(t.stake * odds(t.type, t.numbers, 0, finish)) : 0);
    if (hit && t.numbers.includes(own)) hits++;
   });
-  assert.equal(game.points, bettor.points + result.prize + result.payouts.reduce((a, b) => a + b, 0));
+  assert.equal(game.points, bettor.points + result.prize + result.payouts.reduce((a, b) => a + b, 0) + START_ALLOWANCE);
  }
  assert.ok(hits > 0, 'some tickets on the own horse hit');
 });
@@ -427,7 +427,7 @@ test('presale tickets: bought the week before, settled once in the race week wit
  assert.ok(advanced.report.some(line => line.includes('前売り')));
  const { game: settled, result } = runRace(advanced, debut, cardFor(advanced, debut), seeded('presale-race'));
  const fee = jockeyOf(card.jockeyId).fee;
- assert.equal(settled.points, advanced.points + result.prize + result.payouts.reduce((a, b) => a + b, 0) - fee);
+ assert.equal(settled.points, advanced.points + result.prize + result.payouts.reduce((a, b) => a + b, 0) - fee + START_ALLOWANCE);
  assert.equal(settled.cards[key], undefined);
  assert.equal(runRace(settled, debut, card).game, settled, '二重精算しない');
  // 出走取消：開催週に出られなければ、その馬（枠連はその枠）を含む馬券を返還し、ほかの馬券は残す
@@ -1006,3 +1006,104 @@ test('save quota fallback keeps results but drops old race replays; local storag
  } finally { delete (globalThis as any).window; }
 });
 
+
+// ───────── v16.23 ─────────
+test('save is mirrored to IndexedDB and silently restored when localStorage is lost or broken', async () => {
+ const { createLocalStorage, setBackupStore, takeRecovery } = await import('../lib/storage');
+ const spare: Record<string, string> = {}, mem: Record<string, string> = {};
+ setBackupStore({ async get(k) { return spare[k] ?? null; }, async put(k, v) { spare[k] = v; } });
+ (globalThis as any).window = { localStorage: { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; } } };
+ try {
+  const store = createLocalStorage('s');
+  const g = { ...initialGame(), points: 123_456_789 };
+  await store.save(g);
+  assert.ok(mem.s && spare.s);
+  // localStorage が消えた（ブラウザーの容量整理など）→ IndexedDB から戻し、localStorage も書き直す
+  delete mem.s;
+  assert.equal((await store.load()).points, 123_456_789);
+  assert.equal(takeRecovery(), 'backup');
+  assert.ok(mem.s);
+  assert.equal(takeRecovery(), null);
+  // 壊れた → 退避して IndexedDB から
+  mem.s = '{broken';
+  assert.equal((await store.load()).points, 123_456_789);
+  assert.equal(mem['s-broken'], '{broken');
+  takeRecovery();
+  // IndexedDB だけ消えた → localStorage から読んで予備を作り直す（知らせない）
+  delete spare.s;
+  assert.equal((await store.load()).points, 123_456_789);
+  await new Promise(r => setTimeout(r, 0));
+  assert.ok(spare.s);
+  assert.equal(takeRecovery(), null);
+  // 両方消えた → 新規
+  delete spare.s; delete mem.s;
+  assert.equal((await store.load()).points, initialGame().points);
+ } finally { delete (globalThis as any).window; setBackupStore(null); }
+});
+
+test('newest save wins; the cloud copy only beats the device when it is clearly newer', async () => {
+ const { newestSave, CLOUD_MARGIN } = await import('../lib/storage');
+ const at = (iso: string, points: number) => JSON.stringify({ version: 3, savedAt: iso, game: { points } });
+ const device = at('2026-11-29T10:00:00.000Z', 1);
+ assert.equal(newestSave([{ source: 'device', text: device }, { source: 'cloud', text: at('2026-11-29T10:00:03.000Z', 2) }])!.source, 'device');
+ assert.equal(newestSave([{ source: 'device', text: device }, { source: 'cloud', text: at(new Date(Date.parse('2026-11-29T10:00:00Z') + CLOUD_MARGIN + 1000).toISOString(), 2) }])!.source, 'cloud');
+ assert.equal(newestSave([{ source: 'device', text: null }, { source: 'backup', text: 'garbage' }, { source: 'cloud', text: at('2020-01-01T00:00:00Z', 3) }])!.source, 'cloud');
+ assert.equal(newestSave([{ source: 'device', text: device }, { source: 'backup', text: at('2026-11-29T10:05:00Z', 4) }])!.source, 'backup');
+ assert.equal(newestSave([{ source: 'device', text: '' }, { source: 'cloud', text: null }]), null);
+});
+
+test('owners cup course rotates weekly over real JRA courses, the same for everyone', async () => {
+ const { cupRace, cupCourseLabel, CUP_COURSES, WEEK_MS } = await import('../lib/cup');
+ const { courses } = await import('../lib/course-data');
+ const first = Date.UTC(2026, 10, 29, 15); // 2026-11-30 0:00 JST
+ assert.equal(cupCourseLabel(first), '東京 芝2400m'); // 以前と同じ（すでに登録した人の結果が変わらない）
+ assert.equal(cupCourseLabel(first + WEEK_MS), '中山 芝2500m');
+ assert.equal(cupCourseLabel(first - WEEK_MS), cupCourseLabel(first + (CUP_COURSES.length - 1) * WEEK_MS));
+ assert.equal(cupCourseLabel(first + CUP_COURSES.length * WEEK_MS), cupCourseLabel(first));
+ const seen = new Set<string>();
+ for (let w = 0; w < CUP_COURSES.length; w++) {
+  const r = cupRace(first + w * WEEK_MS);
+  assert.ok(courses[r.venue], r.venue);
+  assert.equal(r.prize, CUP_RACE.prize);
+  assert.equal(r.level, 8);
+  seen.add(cupCourseLabel(first + w * WEEK_MS));
+ }
+ assert.equal(seen.size, CUP_COURSES.length);
+ // ダートの週：CPU馬はダート適性、結果は何度計算しても同じ
+ const dirtWeek = first + CUP_COURSES.findIndex(c => c.surface === 'ダート') * WEEK_MS;
+ const h = initialGame().horses[0];
+ const field = cupField(dirtWeek, [cupEntry('uid-a', h)]);
+ assert.ok(field.filter(e => !e.ownerId).every(e => e.horse.apt[5] >= 4));
+ assert.deepEqual(computeCup(dirtWeek, [cupEntry('uid-a', h)]), computeCup(dirtWeek, [cupEntry('uid-a', h)]));
+ assert.equal(cupReplay(computeCup(dirtWeek, [cupEntry('uid-a', h)])!, [cupEntry('uid-a', h)])!.race.surface, 'ダート');
+});
+
+test('duplicate friend names get a short id tag; unique names stay as they are', async () => {
+ const { clearNames, displayName, nameTag, noteNames } = await import('../lib/names');
+ clearNames();
+ noteNames([{ userId: 'abcd1234', nickname: 'たろう' }, { userId: 'zz-99xy', nickname: 'たろう ' }, { userId: 'q1', nickname: 'はなこ' }]);
+ assert.equal(displayName('abcd1234', 'たろう'), 'たろう #ABCD');
+ assert.equal(displayName('zz-99xy', 'たろう'), 'たろう #ZZ99');
+ assert.equal(nameTag('zz-99xy'), 'ZZ99');
+ assert.equal(displayName('q1', 'はなこ'), 'はなこ');
+ noteNames([{ userId: 'w2', nickname: 'ＨＡＮＡ' }, { userId: 'w3', nickname: 'hana' }]);
+ assert.notEqual(displayName('w2', 'ＨＡＮＡ'), 'ＨＡＮＡ');
+ clearNames();
+});
+
+test('impossible values from other players are capped, legit ones pass unchanged', async () => {
+ const { plausibleHorse, plausibleSummary, plausibleMoney, PEER_STAT_MAX } = await import('../lib/sanity');
+ const legit = initialGame().horses[0];
+ const ok = plausibleHorse(JSON.parse(JSON.stringify(legit)), 0, 100)!;
+ assert.deepEqual(ok.values, legit.values);
+ assert.deepEqual(ok.potential, legit.potential);
+ const cheat = plausibleHorse({ ...legit, potential: 99999, values: legit.values.map(() => 99999), wins: 900, starts: 3, earnings: 1e20 }, 0, 100)!;
+ assert.ok([cheat.potential].flat().every(v => v <= PEER_STAT_MAX));
+ assert.ok(cheat.values.every(v => v <= PEER_STAT_MAX));
+ assert.ok(cheat.wins <= cheat.starts);
+ assert.ok((cheat.earnings ?? 0) < 1e15);
+ const s = plausibleSummary({ prize: 1e20, g1: 1e6 }, 100);
+ assert.ok(s.prize < 1e15 && s.g1 <= 100);
+ const m = plausibleMoney(5e12, [{ type: 0, numbers: [1], stake: 100, payout: 1e15 }]);
+ assert.ok(m.prize <= 2e9);
+});

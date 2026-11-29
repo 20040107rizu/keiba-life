@@ -2,12 +2,13 @@
 // オーナーズカップ：毎週月曜 0:00（日本時間）発走の友だち対抗戦（計算は lib/cup.ts、通信は lib/cup-online.ts）
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ChevronRight, MapPin, PlayCircle, RefreshCw, Trophy } from 'lucide-react';
-import { CUP_MIN_FIELD, CUP_RACE, CUP_TITLE, cupCountdown, cupDate, cupEligible, cupRaceAt, cupReplay, cupSnapshot, type CupResult } from '../lib/cup';
+import { CUP_MIN_FIELD, CUP_RACE, CUP_TITLE, cupCountdown, cupDate, cupEligible, cupCourseLabel, cupRace, cupRaceAt, cupReplay, cupSnapshot, WEEK_MS, type CupResult } from '../lib/cup';
 import { loadCupWeek, saveCupEntry, serverNow, syncServerClock, withdrawCupEntry, type CupWeek } from '../lib/cup-online';
 import { formatTime, prizeFor, rarity, styles, type Game, type Result } from '../lib/game';
 import { formatYen, formatYenJa } from '../lib/economy';
 import { apprentice, jockeyLock, jockeyName, jockeyOf, jockeys } from '../lib/jockeys';
 import { frameOf } from '../lib/odds';
+import { displayName } from '../lib/names';
 import { Sheet } from './stable-updates';
 import { Grade, RankBadge, Yen, rail } from './ui';
 
@@ -24,7 +25,7 @@ export function CupBanner({ entered, open }: { entered: string | null; open: () 
  const raceAt = cupRaceAt(now);
  return <button className="card cup-banner" onClick={open}>
   <span className="cup-banner-head"><Trophy size={19}/><strong>{CUP_TITLE}</strong><Grade level={CUP_RACE.level}/></span>
-  <small>毎週月曜 0:00 発走 · 東京 芝2400m · 1着 <Yen value={prizeFor(CUP_RACE, 0)}/></small>
+  <small>今週 {cupCourseLabel(raceAt)}（コースは毎週かわる） · 毎週月曜 0:00 発走 · 1着 <Yen value={prizeFor(CUP_RACE, 0)}/></small>
   <span className="cup-banner-foot"><span>{entered ? '登録済み：' + entered : '締切まで ' + cupCountdown(raceAt - now)}</span><ChevronRight size={17}/></span>
  </button>;
 }
@@ -49,6 +50,7 @@ export function OwnersCup(p: Props) {
  const [jockeyId, setJockeyId] = useState<string>();
  const [detail, setDetail] = useState<CupResult>();
  const online = p.configured && !!p.userId;
+ const race = cupRace(raceAt);
 
  const reload = useCallback(async () => {
   if (!online) return;
@@ -71,7 +73,7 @@ export function OwnersCup(p: Props) {
  const owned = mine ? p.game.horses.find(h => h.id === mine.horse.id) : undefined;
  const takenBy = (id: string) => {
   const uid = current?.jockeys[id];
-  return uid && uid !== p.userId ? current?.entries.find(e => e.userId === uid)?.nickname ?? 'ほかの人' : '';
+  return uid && uid !== p.userId ? (() => { const e = current?.entries.find(v => v.userId === uid); return e ? displayName(e.userId, e.nickname) : 'ほかの人'; })() : '';
  };
  const changed = !mine || mine.horse.id !== pickHorse || mine.jockeyId !== pickJockey;
 
@@ -106,7 +108,8 @@ export function OwnersCup(p: Props) {
  return <>
   <section className="card cup-head">
    <div className="schedule-title"><h1>{CUP_TITLE}</h1><Grade level={CUP_RACE.level}/></div>
-   <p className="race-meta"><MapPin size={15}/>{CUP_RACE.venue} · {CUP_RACE.surface}{CUP_RACE.distance}m · 毎週月曜 0:00 発走</p>
+   <p className="race-meta"><MapPin size={15}/>{cupCourseLabel(raceAt)} · {race.model}の舞台</p>
+   <p className="cup-next muted">コースは毎週かわります（来週は {cupCourseLabel(raceAt + WEEK_MS)}）</p>
    <div className="cup-clock" aria-live="off">
     <CalendarClock size={20}/>
     <div><small>締切・発走 {cupDate(raceAt)} 0:00</small><b>あと {cupCountdown(raceAt - now)}</b></div>
@@ -116,6 +119,7 @@ export function OwnersCup(p: Props) {
     <dl className="entry-rules">
      <div><dt>出走</dt><dd>リーグのメンバーが1人1頭（騎手も選ぶ）</dd></div>
      <div><dt>馬</dt><dd>現役でケガをしていない馬（クラス・年齢は問わない）</dd></div>
+     <div><dt>コース</dt><dd>今週 {cupCourseLabel(raceAt)} · 来週 {cupCourseLabel(raceAt + WEEK_MS)}</dd></div>
      <div><dt>頭数</dt><dd>最大16頭。{CUP_MIN_FIELD}頭に満たないときは、ほかの厩舎の馬が入ります</dd></div>
     </dl>
     <h3>賞金</h3>
@@ -134,6 +138,7 @@ export function OwnersCup(p: Props) {
      {mine && (!owned ? <p className="cup-warn">{mine.horse.name}は厩舎にいないため、最後に登録した状態で出走します。</p>
       : !cupEligible(owned) ? <p className="cup-warn">{mine.horse.name}は{owned.injury ? 'ケガで休養中' : '引退'}のため、最後に登録した状態で出走します。別の馬に変えることもできます。</p> : null)}
      <h3>出走馬</h3>
+     <p className="muted">今週は {cupCourseLabel(raceAt)}。距離と{race.surface}の適性が合う馬が有利です。</p>
      {horses.length ? <div className="choice-grid">{horses.map(h => <button key={h.id} className="button outline" aria-pressed={h.id === pickHorse} onClick={() => setHorseId(h.id)}>{h.name} <RankBadge horse={h}/></button>)}</div>
       : <p className="muted">出られる馬がいません（現役でケガをしていない馬が必要です）。</p>}
      <h3>ジョッキー</h3>
@@ -156,7 +161,7 @@ export function OwnersCup(p: Props) {
   {online && <section className="card" id="cup-entrants">
    <h2>出走予定（{entrants.length}頭）</h2>
    {entrants.map(e => <div className={'market-row' + (e.userId === p.userId ? ' cup-mine' : '')} key={e.userId}>
-    <div><strong>{e.horse.name}</strong><small>{e.nickname}さん · {jockeyOf(e.jockeyId).name} · [{rarity[e.horse.rarity]}] {e.horse.age}歳 {e.horse.sex} · {styles[e.horse.style]}</small></div>
+    <div><strong>{e.horse.name}</strong><small>{displayName(e.userId, e.nickname)}さん · {jockeyOf(e.jockeyId).name} · [{rarity[e.horse.rarity]}] {e.horse.age}歳 {e.horse.sex} · {styles[e.horse.style]}</small></div>
     <RankBadge horse={e.horse}/>
    </div>)}
    {!entrants.length && <p className="muted">まだ登録がありません。</p>}
@@ -168,7 +173,7 @@ export function OwnersCup(p: Props) {
     const rank = r.runners.findIndex(x => x.userId === p.userId);
     const win = r.runners[0];
     return <button className="market-row cup-past" key={r.raceAt} onClick={() => setDetail(r)}>
-     <div><strong>{cupDate(r.raceAt)}</strong><small>1着 {win.name}{win.nickname ? '（' + win.nickname + 'さん）' : ''} · {r.size}頭</small></div>
+     <div><strong>{cupDate(r.raceAt)}</strong><small>{cupCourseLabel(r.raceAt)} · 1着 {win.name}{win.nickname ? '（' + displayName(win.userId, win.nickname) + 'さん）' : ''} · {r.size}頭</small></div>
      <span className="cup-past-mine">{rank >= 0 ? <><b>{rank + 1}着</b>{prizeFor(CUP_RACE, rank) > 0 && <small><Yen value={prizeFor(CUP_RACE, rank)}/></small>}</> : <small>出走なし</small>}</span>
     </button>;
    })}
@@ -176,11 +181,11 @@ export function OwnersCup(p: Props) {
   </section>}
 
   {detail && <Sheet title={CUP_TITLE + ' ' + cupDate(detail.raceAt)} close={() => setDetail(undefined)}>
-   <p className="race-meta">{CUP_RACE.venue} · {CUP_RACE.surface}{CUP_RACE.distance}m · {detail.size}頭</p>
+   <p className="race-meta">{cupCourseLabel(detail.raceAt)} · {detail.size}頭</p>
    <div className="finish-columns"><span>タイム</span><span>着差</span></div>
    {detail.runners.map((r, i) => <div key={r.number} className={'result-row finish-row' + (r.userId && r.userId === p.userId ? ' cup-mine' : '')}>
     <b>{i + 1}着</b>{gate(r.number, detail.size)}
-    <strong>{r.name}<small className="finish-jockey">{r.nickname ? r.nickname + 'さん · ' : ''}{runnerJockey(r)}{r.userId && i < 5 ? ' · ' + formatYenJa(prizeFor(CUP_RACE, i)) : ''}</small></strong>
+    <strong>{r.name}<small className="finish-jockey">{r.nickname ? displayName(r.userId, r.nickname) + 'さん · ' : ''}{runnerJockey(r)}{r.userId && i < 5 ? ' · ' + formatYenJa(prizeFor(CUP_RACE, i)) : ''}</small></strong>
     <time>{formatTime(detail.times[i] ?? 0)}</time><small>{detail.margins[i] || '—'}</small>
    </div>)}
    <div className="actions"><button className="button primary" disabled={busy} onClick={() => void watch(detail)}><PlayCircle size={16}/>レースを見る</button></div>

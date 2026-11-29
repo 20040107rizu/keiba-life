@@ -6,6 +6,7 @@ import { STAT_GAUGE, horseName, rarity, aptitudes, ordered, stats, styles, types
 import { BREEDING_SEASON, GESTATION_WEEKS, NURSERY_WEEKS, breed, breedingBlock, broodmares, inbreeding, inSeason, isPregnant, ownStallions, pedigreeOf, previewFoal, studFee, studs } from '../lib/breeding';
 import { rankRows, rankingKinds, summarize, type Player } from '../lib/ranking';
 import { leagueProgress } from '../lib/league';
+import { displayName } from '../lib/names';
 import type { SharedResult, StableSnapshot } from '../lib/league';
 import type { OnlineState } from '../lib/online';
 import { Grade, Meter, StatRank, amount, marker } from './ui';
@@ -103,13 +104,13 @@ export function LeagueView(p:LeagueProps){
    {!progress.eligible&&<p className="league-progress">あとレース{progress.remainingRaces}回{progress.remainingWeeks>0?'・あと'+progress.remainingWeeks+'週':''}でリーグに参加できます。</p>}
    <p className="muted">メンバーの出走条件に合う馬は、あなたのレースにも最新の状態で出走します。友だちの馬が5着以内に入ると、賞金は持ち主に届きます。</p>
   </section>
-  <section className="card" id="league-members"><h2>メンバー（{members.length}人）</h2>{members.map(m=>{const s=stableOf(m.userId);return <div className="market-row" key={m.userId}><div><strong>{m.nickname}{m.userId===profile.userId?'（あなた）':''}</strong><small>{s?when(s.gameTime)+' · 現役 '+s.horses.length+'頭':'まだ厩舎が公開されていません'}</small></div>{s&&<small className="muted">賞金 {amount(s.summary.prize)}円</small>}</div>;})}</section>
-  <section className="card"><h2><Trophy size={19}/> 友だちの出走馬</h2>{p.friends.filter(f=>f.userId!==profile.userId).flatMap(f=>f.horses.map(h=><div className="market-row" key={f.userId+h.id}><div><strong>{h.name}</strong><small>{f.nickname} · [{rarity[h.rarity]}] {h.age}歳 {h.sex} · {styles[h.style]} · {h.wins}勝</small></div><Grade level={h.level}/></div>))}{!p.friends.some(f=>f.userId!==profile.userId&&f.horses.length)&&<p className="muted">まだ友だちの馬がいません。</p>}</section>
+  <section className="card" id="league-members"><h2>メンバー（{members.length}人）</h2>{members.map(m=>{const s=stableOf(m.userId);return <div className="market-row" key={m.userId}><div><strong>{displayName(m.userId,m.nickname)}{m.userId===profile.userId?'（あなた）':''}</strong><small>{s?when(s.gameTime)+' · 現役 '+s.horses.length+'頭':'まだ厩舎が公開されていません'}</small></div>{s&&<small className="muted">賞金 {amount(s.summary.prize)}円</small>}</div>;})}</section>
+  <section className="card"><h2><Trophy size={19}/> 友だちの出走馬</h2>{p.friends.filter(f=>f.userId!==profile.userId).flatMap(f=>f.horses.map(h=><div className="market-row" key={f.userId+h.id}><div><strong>{h.name}</strong><small>{displayName(f.userId,f.nickname)} · [{rarity[h.rarity]}] {h.age}歳 {h.sex} · {styles[h.style]} · {h.wins}勝</small></div><Grade level={h.level}/></div>))}{!p.friends.some(f=>f.userId!==profile.userId&&f.horses.length)&&<p className="muted">まだ友だちの馬がいません。</p>}</section>
   <section className="card"><h2><TicketIcon size={19}/> みんなのレース結果と馬券</h2>
    {p.feed.map(r=><div className="feed" id={'league-result-'+r.id} key={r.id}>
-    <div className="schedule-title"><span><strong>{r.title}</strong> <small className="muted">{r.nickname}さんの開催</small></span><Grade level={r.level}/></div>
+    <div className="schedule-title"><span><strong>{r.title}</strong> <small className="muted">{displayName(r.userId,r.nickname)}さんの開催</small></span><Grade level={r.level}/></div>
     <p className="muted">{r.venue} · {r.surface}{r.distance}m · 厩舎賞金 {amount(r.prize)}円</p>
-    {r.order.slice(0,3).map((o,i)=><div className="result-row" key={i}><b>{i+1}着</b>{marker(o.number)}<span>{o.horseId?(o.ownerId||r.userId)!==profile.userId?(stableOf(o.ownerId??r.userId)?.names?.[o.horseId]??stableOf(o.ownerId??r.userId)?.horses.find(h=>h.id===o.horseId)?.name??o.name):horseName(p.game,o.horseId,o.name):o.name}{o.owner?'（'+o.owner+'）':''}</span></div>)}
+    {r.order.slice(0,3).map((o,i)=><div className="result-row" key={i}><b>{i+1}着</b>{marker(o.number)}<span>{o.horseId?(o.ownerId||r.userId)!==profile.userId?(stableOf(o.ownerId??r.userId)?.names?.[o.horseId]??stableOf(o.ownerId??r.userId)?.horses.find(h=>h.id===o.horseId)?.name??o.name):horseName(p.game,o.horseId,o.name):o.name}{o.owner?'（'+displayName(o.ownerId??r.userId,o.owner)+'）':''}</span></div>)}
     {r.tickets.map((t,i)=><p key={i} className="feed-ticket">{types[t.type]} {t.numbers.join(ordered(t.type)?' → ':' − ')} · {amount(t.stake)}円 <b className={t.payout?'green':''}>{t.payout?'払戻 '+amount(t.payout)+'円':'不的中'}</b></p>)}
    </div>)}
    {!p.feed.length&&<p className="muted">まだ結果がありません。レースを開催すると、ここに共有されます。</p>}
@@ -122,8 +123,8 @@ export function RankingView({game,online,friends,openLeague}:{game:Game;online?:
  const [kind,setKind]=useState(0);
  const me=online?.profile.userId??'me';
  const inLeague=!!online?.league&&friends.length>0;
- const mine:Player={userId:me,nickname:online?.profile.nickname??'あなた',summary:summarize(game)};
- const players:Player[]=inLeague?friends.map(f=>f.userId===me?mine:{userId:f.userId,nickname:f.nickname,summary:f.summary}):[mine];
+ const mine:Player={userId:me,nickname:online?.profile?displayName(me,online.profile.nickname):'あなた',summary:summarize(game)};
+ const players:Player[]=inLeague?friends.map(f=>f.userId===me?mine:{userId:f.userId,nickname:displayName(f.userId,f.nickname),summary:f.summary}):[mine];
  const rows=rankRows(kind,players,me);
  return <>
   <section className="card"><h1>厩舎の成績</h1><p className="muted">{inLeague?online?.league?.name+'のランキング':'この端末のプレイ記録'}</p><div className="apt"><div>獲得賞金<b>{amount(game.prize)}円</b></div><div>G1勝利数<b>{mine.summary.g1}勝</b></div><div>馬券回収率<b>{game.spent?(game.returned/game.spent*100).toFixed(1)+'%':'—'}</b></div><div>最高払戻<b>{amount(mine.summary.bestPayout)}円</b></div></div></section>

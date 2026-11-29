@@ -335,32 +335,101 @@ export function migrate(raw: unknown): Game {
 
 export const serialize = (game: Game): string => JSON.stringify({ version: SAVE_VERSION, savedAt: new Date().toISOString(), game } satisfies SaveData);
 
-// ───────── localStorage 実装 ─────────
+// ───────── 予備の保存先（IndexedDB）とバックアップからの自動復元（v16.23） ─────────
+// セーブは localStorage と IndexedDB の両方に書く（どちらかが消えたり壊れたりしても、もう片方から黙って戻す）。
+// ログイン中はクラウド（saves/{uid}）にも保存される（lib/online.ts）。読み込み時はいちばん新しいものを使い、欠けた方を書き直す。
+export type BackupStore = { get(key: string): Promise<string | null>; put(key: string, text: string): Promise<void> };
+const noBackup: BackupStore = { async get() { return null; }, async put() { throw new Error('IndexedDB が使えません'); } };
+export function createIdbBackup(dbName = 'keiba-life', storeName = 'saves'): BackupStore {
+  let opening: Promise<IDBDatabase> | null = null;
+  const open = () => (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(dbName, 1);
+    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => { opening = null; reject(req.error); };
+  }));
+  const run = <T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest<T>) => open().then(db => new Promise<T>((resolve, reject) => {
+    const tx = db.transaction(storeName, mode);
+    const req = body(tx.objectStore(storeName));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  }));
+  return {
+    async get(key) { try { const v = await run('readonly', s => s.get(key)); return typeof v === 'string' ? v : null; } catch { return null; } },
+    async put(key, text) { await run('readwrite', s => s.put(text, key)); },
+  };
+}
+let backup: BackupStore = typeof indexedDB === 'undefined' ? noBackup : createIdbBackup();
+/** 予備の保存先を差し替える（テスト用） */
+export function setBackupStore(store: BackupStore | null) { backup = store ?? noBackup; }
+export const backupStore = () => backup;
+
+/** セーブ文字列の保存時刻（ms）。読めないときは NaN、時刻がない古い形式は 0 */
+export function savedAtOf(text: string | null): number {
+  if (!text) return NaN;
+  try {
+    const raw = JSON.parse(text) as { savedAt?: unknown };
+    if (!isObject(raw)) return NaN;
+    const t = typeof raw.savedAt === 'string' ? Date.parse(raw.savedAt) : 0;
+    return Number.isFinite(t) ? t : 0;
+  } catch { return NaN; }
+}
+export type SaveSource = 'device' | 'backup' | 'cloud';
+/** クラウドへは端末の数秒あとに書くので、クラウドが勝つのは端末より1分以上新しいときだけ（同じセーブなら端末の完全な方を使う） */
+export const CLOUD_MARGIN = 60_000;
+/** いちばん新しい読めるセーブ。同じ時刻なら先に並べた方（端末）を使う */
+export function newestSave(candidates: { source: SaveSource; text: string | null }[]): { source: SaveSource; text: string } | null {
+  let best: { source: SaveSource; text: string; at: number } | null = null;
+  for (const c of candidates) {
+    const t = savedAtOf(c.text);
+    if (!c.text || Number.isNaN(t)) continue;
+    const at = c.source === 'cloud' ? t - CLOUD_MARGIN : t;
+    if (!best || at > best.at) best = { source: c.source, text: c.text, at };
+  }
+  return best && { source: best.source, text: best.text };
+}
+let recovered: SaveSource | null = null;
+/** 端末のセーブがなくてバックアップから戻したとき、その出どころを1回だけ返す（画面で知らせる用） */
+export function takeRecovery(): SaveSource | null { const r = recovered; recovered = null; return r; }
+export function noteRecovery(source: SaveSource | null) { recovered = source; }
+
+// ───────── localStorage ＋ IndexedDB 実装 ─────────
 export function createLocalStorage(key = 'keiba-life', legacyKeys: string[] = []): GameStorage {
   const store = () => (typeof window === 'undefined' ? null : window.localStorage);
   return {
     async load() {
       const ls = store();
-      if (!ls) return initialGame();
-      const text = ls.getItem(key) ?? legacyKeys.map(k => ls.getItem(k)).find((v): v is string => !!v) ?? null;
-      if (!text) return initialGame();
-      try {
-        return migrate(JSON.parse(text));
-      } catch {
+      let text: string | null = null;
+      try { text = ls ? ls.getItem(key) ?? legacyKeys.map(k => ls.getItem(k)).find((v): v is string => !!v) ?? null : null; } catch { text = null; }
+      const spare = await backup.get(key);
+      const pick = newestSave([{ source: 'device', text }, { source: 'backup', text: spare }]);
+      if (text && (!pick || pick.text !== text) && Number.isNaN(savedAtOf(text))) {
         // 壊れたデータは消さずに退避しておく
-        try { ls.setItem(key + '-broken', text); } catch { /* 容量不足などは無視 */ }
-        return initialGame();
+        try { ls?.setItem(key + '-broken', text); } catch { /* 容量不足などは無視 */ }
       }
+      if (!pick) return initialGame();
+      if (pick.source === 'backup') {
+        try { ls?.setItem(key, pick.text); } catch { /* 容量不足は無視 */ }
+        if (Number.isNaN(savedAtOf(text))) noteRecovery('backup');
+      } else if (pick.text !== spare) {
+        void backup.put(key, pick.text).catch(() => undefined);
+      }
+      try { return migrate(JSON.parse(pick.text)); } catch { return initialGame(); }
     },
     async save(game) {
       const ls = store();
-      if (!ls) return;
+      const text = serialize(game);
+      let stored = false;
       try {
-        ls.setItem(key, serialize(game));
+        ls?.setItem(key, text);
+        stored = !!ls;
       } catch {
         // 容量不足（長く遊ぶと履歴が大きくなる）：古いレースの中継データだけ外して保存し直す（着順・払戻・戦績は残る）
-        ls.setItem(key, serialize(compactForQuota(game)));
+        try { ls?.setItem(key, serialize(compactForQuota(game))); stored = !!ls; } catch { stored = false; }
       }
+      try { await backup.put(key, text); stored = true; } catch { /* 予備に書けなくても localStorage があればよい */ }
+      if (!stored && ls) throw new Error('端末に保存できませんでした');
     },
   };
 }
