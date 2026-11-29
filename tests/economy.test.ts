@@ -286,14 +286,21 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
  const { sellHorse } = await import('../lib/horse-sale');
  // ピックアップ：同じ期間は同じ馬・同じ能力、期間が変わると入れ替わる。当たりは表示どおりの能力
  const a = pickupFor(1), b = pickupFor(PICKUP_WEEKS), c = pickupFor(PICKUP_WEEKS + 1);
- assert.equal(a.horse.name, b.horse.name);
- assert.deepEqual(a.horse.values, b.horse.values);
- assert.notEqual(a.horse.name, c.horse.name);
+ assert.equal(a.horses.length, 3);
+ assert.equal(new Set(a.horses.map(h => h.name)).size, 3);
+ assert.deepEqual(a.horses.map(h => h.name), b.horses.map(h => h.name));
+ assert.deepEqual(a.horses.map(h => h.values), b.horses.map(h => h.values));
+ assert.ok(c.horses.every(h => !a.horses.some(x => x.name === h.name)), '4週ごとに3頭とも入れ替わる');
  assert.equal(a.weeksLeft, PICKUP_WEEKS);
- const hit = drawPickup(1, 1, () => 0.001)[0];
- assert.equal(hit.name, a.horse.name);
- assert.deepEqual(hit.values, a.horse.values);
- assert.notEqual(hit.id, a.horse.id);
+ a.horses.forEach((p, k) => {
+  const hit = drawPickup(1, 1, () => 0.008 * k + 0.004)[0];
+  assert.equal(hit.name, p.name);
+  assert.deepEqual(hit.values, p.values);
+  assert.notEqual(hit.id, p.id);
+ });
+ const other = drawPickup(1, 1, () => 0.027)[0];
+ assert.equal(other.rarity, 2);
+ assert.ok(!a.horses.some(h => h.name === other.name));
  const ten = drawPickup(10, 1, () => 0.9);
  assert.ok(ten.some(h => h.rarity >= 1), '10連はSR以上が1頭');
  // 繁殖馬：引退馬として入り、頭数に数えず、配合の父母に出てくる

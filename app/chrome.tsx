@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { breederGachaPrice, formatYen, gachaPrice, itemGachaPrice } from '../lib/economy';
-import { BREEDER_RATES, ITEMS, PICKUP_RATES, PICKUP_WEEKS, breederBase, itemRate, pickupFor } from '../lib/gacha';
+import { BREEDER_RATES, ITEMS, PICKUP_COUNT, PICKUP_RATES, PICKUP_WEEKS, breederBase, itemRate, pickupFor } from '../lib/gacha';
 import { GACHA_RATES, aptitudes, rarity, stats, styles, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
 import { classes, type Race } from '../lib/races';
 import { HorsePortrait, appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
@@ -211,15 +211,22 @@ const bestApt = (h: Horse) => {
   return aptitudes[best] + '・' + (h.apt[4] >= h.apt[5] ? '芝' : 'ダート');
 };
 
-/** ピックアップ馬の絵：馬の絵＋実際の能力値 */
-function PickupArt({ horse, weeksLeft }: { horse: Horse; weeksLeft: number }) {
+/** ピックアップ馬の絵：3頭を下の札で切り替え、選んだ馬の絵と実際の能力値を出す */
+function PickupArt({ horses, weeksLeft }: { horses: Horse[]; weeksLeft: number }) {
+  const [at, setAt] = useState(0);
+  const horse = horses[at] ?? horses[0];
   return <div className="pk-art">
-    <HorsePortrait horse={horse} view="charge" className="pk-horse" />
+    <HorsePortrait key={horse.id} horse={horse} view="charge" className="pk-horse" />
     <span className="pk-term">期間限定・あと{weeksLeft}週</span>
     <div className="pk-card">
       <p className="pk-title"><b className="pk-rank">{rarity[horse.rarity]}</b><strong>{horse.name}</strong></p>
       <small>{horse.sex}・{styles[horse.style]}・{bestApt(horse)}</small>
       <dl>{stats.map((label, i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
+    </div>
+    <div className="pk-picks" role="tablist" aria-label="ピックアップの馬">
+      {horses.map((h, i) => <button key={h.id} type="button" role="tab" aria-selected={i === at} className={i === at ? 'on' : ''}
+        onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={() => setAt(i)}>
+        <HorsePortrait horse={h} view="charge" /><span>{h.name}</span></button>)}
     </div>
   </div>;
 }
@@ -242,12 +249,13 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
       rates: <><p className="muted">1頭ごとの排出割合です。</p>{rarityRates(GACHA_RATES.ssr, GACHA_RATES.sr)}
         <p className="muted">10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
       actions: horseActions('horse', gachaPrice) },
-    { id: 'pickup', name: 'ピックアップ新馬ガチャ', art: <PickupArt horse={pickup.horse} weeksLeft={pickup.weeksLeft} />,
-      thumb: <div className="pk-thumb"><HorsePortrait horse={pickup.horse} view="charge" /></div>,
-      say: pickup.horse.name + 'の排出率アップ中！',
-      rates: <><p className="muted">{pickup.horse.name}（SSR）の排出率が上がっています。{PICKUP_WEEKS}週ごとに対象の馬が入れ替わります（あと{pickup.weeksLeft}週）。</p>
-        <dl className="rate-list"><div><dt>{pickup.horse.name}</dt><dd>{pct(PICKUP_RATES.pickup)}</dd></div><div><dt>ほかのSSR</dt><dd>{pct(PICKUP_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(PICKUP_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - PICKUP_RATES.sr)}</dd></div></dl>
-        <p className="muted">{pickup.horse.name}は、絵に出ている能力のまま入厩します。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
+    { id: 'pickup', name: 'ピックアップ新馬ガチャ', art: <PickupArt key={pickup.period} horses={pickup.horses} weeksLeft={pickup.weeksLeft} />,
+      thumb: <div className="pk-thumb"><HorsePortrait horse={pickup.horses[0]} view="charge" /></div>,
+      say: 'ピックアップ' + pickup.horses.length + '頭の排出率アップ中！',
+      rates: <><p className="muted">SSRの{PICKUP_COUNT}頭の排出率が上がっています。{PICKUP_WEEKS}週ごとに{PICKUP_COUNT}頭まとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
+        <dl className="rate-list">{pickup.horses.map(h => <div key={h.id}><dt>{h.name}<small>ピックアップ・SSR</small></dt><dd>{pct(PICKUP_RATES.each)}</dd></div>)}
+          <div><dt>ほかのSSR</dt><dd>{pct(PICKUP_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(PICKUP_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - PICKUP_RATES.sr)}</dd></div></dl>
+        <p className="muted">ピックアップの馬は、絵に出ている能力のまま入厩します（下の札で馬を切り替えられます）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
       actions: horseActions('pickup', gachaPrice) },
     { id: 'breeder', name: '繁殖馬ガチャ', image: '/shop/breeding.webp', say: '配合の親になる名馬を迎えよう！',
       rates: <><p className="muted">引退した繁殖牝馬か種牡馬（半々）が1頭ずつ来ます。配合で父・母に選べます（自分の種牡馬は種付け料なし）。厩舎の頭数には数えません。</p>

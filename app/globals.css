@@ -999,3 +999,14 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .feed-option small{color:var(--muted);font-size:11px}
 .feed-option:disabled{opacity:.55}
 .premium-option.with-ticket .price{color:#7a37c4}
+
+/* ピックアップ3頭：下の札で切り替え */
+.pk-card{top:44px}
+.pk-card dl{gap:1px 8px}
+.pk-picks{position:absolute;left:8px;right:8px;bottom:46px;z-index:2;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.pk-picks button{display:flex;align-items:center;gap:2px;min-width:0;min-height:44px;padding:2px 4px 2px 1px;border-radius:9px;border:2px solid #ffffffaa;background:#1b0838b3;color:#fff;font-size:10.5px;font-weight:800}
+.pk-picks button.on{border-color:#ffc928;background:#3a1470e6;box-shadow:0 0 0 1px #fff}
+.pk-picks canvas{flex:none;width:36px;height:auto;aspect-ratio:3/2;background-size:cover}
+.pk-picks span{min-width:0;overflow:hidden;font-size:10px;line-height:1.15;text-align:left;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.gs-pic[data-item=pickup] .gs-name{font-size:23px;bottom:7px}
+.gs-pic[data-item=pickup] .pk-horse{top:10%;width:56%;right:-4%}
