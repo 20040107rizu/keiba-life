@@ -292,17 +292,21 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
  assert.deepEqual(a.horses.map(h => h.values), b.horses.map(h => h.values));
  assert.ok(c.horses.every(h => !a.horses.some(x => x.name === h.name)), '4週ごとに3頭とも入れ替わる');
  assert.equal(a.weeksLeft, PICKUP_WEEKS);
+ // ピックアップは1頭ごとに別のガチャ：その馬が2%、ほかのSSRに今期のピックアップ馬は出ない
  a.horses.forEach((p, k) => {
-  const hit = drawPickup(1, 1, () => 0.008 * k + 0.004)[0];
+  const hit = drawPickup(1, 1, k, () => 0.019)[0];
   assert.equal(hit.name, p.name);
   assert.deepEqual(hit.values, p.values);
   assert.notEqual(hit.id, p.id);
+  const other = drawPickup(1, 1, k, () => 0.025)[0];
+  assert.equal(other.rarity, 2);
+  assert.ok(!a.horses.some(h => h.name === other.name));
+  assert.equal(drawPickup(1, 1, k, () => 0.03)[0].rarity, 1);
+  assert.ok(drawPickup(10, 1, k, () => 0.9).some(h => h.rarity >= 1), '10連はSR以上が1頭');
  });
- const other = drawPickup(1, 1, () => 0.027)[0];
- assert.equal(other.rarity, 2);
- assert.ok(!a.horses.some(h => h.name === other.name));
- const ten = drawPickup(10, 1, () => 0.9);
- assert.ok(ten.some(h => h.rarity >= 1), '10連はSR以上が1頭');
+ // 保証枠も同じ比率：SR以上を引き直す中でピックアップ馬が出る
+ const guard = drawPickup(10, 1, 2, (() => { let i = 0; return () => (i++ < 10 ? 0.9 : 0.01); })());
+ assert.equal(guard[9].name, a.horses[2].name);
  // 繁殖馬：引退馬として入り、頭数に数えず、配合の父母に出てくる
  const base = initialGame();
  const breeders = drawBreeders(base, 10, seeded('breed'));

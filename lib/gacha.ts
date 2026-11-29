@@ -1,5 +1,5 @@
 // lib/gacha.ts
-// ガチャの種類：新馬ガチャ（game.ts の drawHorses）・ピックアップ新馬ガチャ・繁殖馬ガチャ・アイテムガチャ
+// ガチャの種類：新馬ガチャ（game.ts の drawHorses）・ピックアップガチャ（3頭それぞれ別のガチャ）・繁殖馬ガチャ・アイテムガチャ
 import { BROODMARE_MAX_AGE } from './breeding';
 import { GACHA_CEILING_BONUS, GACHA_RATES, HORSE_AGE_WEEKS, STAT_MAX, addItem, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, type Game, type Horse } from './game';
 import { clamp, seeded } from './random';
@@ -8,16 +8,21 @@ import { horseNames } from './roster';
 const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2));
 const rollRarity = (random: () => number, ssr: number, sr: number) => { const r = random(); return r < ssr ? 2 : r < ssr + sr ? 1 : 0; };
 
-// ───────── ピックアップ新馬ガチャ ─────────
+// ───────── ピックアップガチャ（1頭ごとに別のガチャ） ─────────
 /** ピックアップの入れ替え間隔（週） */
 export const PICKUP_WEEKS = 4;
 /** 同時にピックアップする頭数 */
 export const PICKUP_COUNT = 3;
-/** ピックアップ：対象の3頭が各0.8%（計2.4%）・ほかのSSR 0.6%（SSR合計は通常と同じ3%）・SR 22%・R 75% */
-export const PICKUP_RATES = { each: 0.008, pickup: 0.008 * PICKUP_COUNT, ssr: GACHA_RATES.ssr - 0.008 * PICKUP_COUNT, sr: GACHA_RATES.sr };
+/** ピックアップは1頭ごとに別のガチャ：その馬 2%・ほかのSSR 1%（SSR合計は通常と同じ3%）・SR 22%・R 75% */
+export const PICKUP_RATES = { pick: 0.02, ssr: GACHA_RATES.ssr - 0.02, sr: GACHA_RATES.sr };
 
 /** ピックアップ馬の性別（実在の馬名なので実際の性別に合わせる。ここに無いSSRの馬名は牡） */
 const pickupSex: Record<string, string> = { 'アーモンドアイ': '牝', 'ウオッカ': '牝', 'ジェンティルドンナ': '牝' };
+/** ピックアップ馬の毛色（horse-art の coats の番号：0 鹿毛・1 黒鹿毛・2 青鹿毛・3 栗毛・4 芦毛）。実在の馬に合わせる */
+const pickupCoat: Record<string, number> = {
+  'ディープインパクト': 0, 'オルフェーヴル': 3, 'キタサンブラック': 0, 'アーモンドアイ': 0, 'イクイノックス': 2, 'シンボリルドルフ': 0,
+  'ナリタブライアン': 1, 'オグリキャップ': 4, 'ウオッカ': 0, 'ジェンティルドンナ': 0, 'コントレイル': 2, 'ドウデュース': 0,
+};
 /**
  * 今のピックアップ馬（4週ごとにSSRの馬名を3頭ずつ順番に入れ替え）。
  * 能力は期間ごとに固定で、引いた馬もこの能力で入厩する
@@ -29,25 +34,28 @@ export function pickupFor(time: number) {
     const id = 'pickup-' + period + (k ? '-' + k : '');
     const random = seeded(id);
     const base = makeHorse(id, names[(period * PICKUP_COUNT + k) % names.length], 2, gachaBase(2), random, GACHA_CEILING_BONUS);
-    return { ...base, sex: pickupSex[base.name] ?? '牡', appearance: { coat: Math.floor(random() * 6), blaze: Math.floor(random() * 4) } };
+    const rolled = Math.floor(random() * 6), blaze = Math.floor(random() * 4);
+    return { ...base, sex: pickupSex[base.name] ?? '牡', appearance: { coat: pickupCoat[base.name] ?? (rolled === 5 ? 0 : rolled), blaze } };
   });
   const endsAt = (period + 1) * PICKUP_WEEKS + 1;
   return { horses, period, endsAt, weeksLeft: endsAt - Math.max(1, time) };
 }
 
-export function drawPickup(count: number, time: number, random: () => number = Math.random): Horse[] {
+/**
+ * k 番目のピックアップ馬のガチャを count 回まわす。
+ * 「ほかのSSR」には今期のピックアップ3頭の馬名を入れない（表示と違う能力の同名馬が出ないように）
+ */
+export function drawPickup(count: number, time: number, pick = 0, random: () => number = Math.random): Horse[] {
   const { horses: featured } = pickupFor(time);
+  const target = featured[Math.max(0, Math.min(featured.length - 1, Math.floor(pick)))];
   const names = new Set(featured.map(h => h.name));
   const one = (min = 0): Horse => {
     // min=1 は10連の保証枠：SR以上の中で同じ比率で引き直す
     const r = min ? random() * (GACHA_RATES.ssr + GACHA_RATES.sr) : random();
-    if (r < PICKUP_RATES.pickup) {
-      const h = featured[Math.min(featured.length - 1, Math.floor(r / PICKUP_RATES.each))];
-      return { ...h, id: uid(), potential: [...h.potential], values: [...h.values], apt: [...h.apt], appearance: { ...h.appearance } };
-    }
+    if (r < PICKUP_RATES.pick)
+      return { ...target, id: uid(), potential: [...target.potential], values: [...target.values], apt: [...target.apt], appearance: { ...target.appearance } };
     const quality = r < GACHA_RATES.ssr ? 2 : r < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0;
     let horse = gachaHorse(quality);
-    // 「ほかのSSR」はピックアップ以外の馬名から
     for (let i = 0; quality === 2 && names.has(horse.name) && i < 20; i++) horse = gachaHorse(quality);
     return horse;
   };

@@ -201,7 +201,7 @@ export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, c
 /* ───────── ガチャショップ（ガチャだけを横スライドで並べる） ───────── */
 export type GachaKind = 'horse' | 'pickup' | 'breeder' | 'item';
 type ShopItem = {
-  id: GachaKind; name: string; image?: string; art?: ReactNode; thumb?: ReactNode; say: string;
+  id: string; name: string; label?: ReactNode; short?: string; image?: string; art?: ReactNode; thumb?: ReactNode; say: string;
   rates: ReactNode; actions: { label: string; price?: string; run: () => void; disabled?: boolean }[];
 };
 const pct = (n: number) => Math.round(n * 1000) / 10 + '%';
@@ -211,29 +211,22 @@ const bestApt = (h: Horse) => {
   return aptitudes[best] + '・' + (h.apt[4] >= h.apt[5] ? '芝' : 'ダート');
 };
 
-/** ピックアップ馬の絵：3頭を下の札で切り替え、選んだ馬の絵と実際の能力値を出す */
-function PickupArt({ horses, weeksLeft }: { horses: Horse[]; weeksLeft: number }) {
-  const [at, setAt] = useState(0);
-  const horse = horses[at] ?? horses[0];
-  return <div className="pk-art">
-    <HorsePortrait key={horse.id} horse={horse} view="charge" className="pk-horse" />
+/** ピックアップ馬の絵：その馬の絵と、実際の能力値（当たるとこの能力で入厩） */
+function PickupArt({ horse, weeksLeft, k }: { horse: Horse; weeksLeft: number; k: number }) {
+  return <div className={'pk-art k' + k}>
+    <HorsePortrait horse={horse} view="charge" className="pk-horse" />
     <span className="pk-term">期間限定・あと{weeksLeft}週</span>
     <div className="pk-card">
       <p className="pk-title"><b className="pk-rank">{rarity[horse.rarity]}</b><strong>{horse.name}</strong></p>
       <small>{horse.sex}・{styles[horse.style]}・{bestApt(horse)}</small>
       <dl>{stats.map((label, i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
     </div>
-    <div className="pk-picks" role="tablist" aria-label="ピックアップの馬">
-      {horses.map((h, i) => <button key={h.id} type="button" role="tab" aria-selected={i === at} className={i === at ? 'on' : ''}
-        onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={() => setAt(i)}>
-        <HorsePortrait horse={h} view="charge" /><span>{h.name}</span></button>)}
-    </div>
   </div>;
 }
 
 export function GachaShop({ game, activeCount, onDraw, onClose }: {
   game: Game; activeCount: number;
-  onDraw: (kind: GachaKind, count: number) => void; onClose: () => void;
+  onDraw: (kind: GachaKind, count: number, pick?: number) => void; onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState(1);
@@ -243,20 +236,22 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
   const pickup = pickupFor(game.time);
   const owned = ITEMS.filter(i => game.items?.[i.id]);
   const rarityRates = (ssr: number, sr: number) => <dl className="rate-list"><div><dt>SSR</dt><dd>{pct(ssr)}</dd></div><div><dt>SR</dt><dd>{pct(sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - ssr - sr)}</dd></div></dl>;
-  const horseActions = (kind: GachaKind, price: (n: number) => number) => [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(price(n), true), run: () => onDraw(kind, n) }));
+  const horseActions = (kind: GachaKind, price: (n: number) => number, pick?: number) => [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(price(n), true), run: () => onDraw(kind, n, pick) }));
   const items: ShopItem[] = [
     { id: 'horse', name: '新馬ガチャ', image: '/shop/newhorse.webp', say: '新しい仲間をGETしよう！！',
       rates: <><p className="muted">1頭ごとの排出割合です。</p>{rarityRates(GACHA_RATES.ssr, GACHA_RATES.sr)}
         <p className="muted">10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
       actions: horseActions('horse', gachaPrice) },
-    { id: 'pickup', name: 'ピックアップ新馬ガチャ', art: <PickupArt key={pickup.period} horses={pickup.horses} weeksLeft={pickup.weeksLeft} />,
-      thumb: <div className="pk-thumb"><HorsePortrait horse={pickup.horses[0]} view="charge" /></div>,
-      say: 'ピックアップ' + pickup.horses.length + '頭の排出率アップ中！',
-      rates: <><p className="muted">SSRの{PICKUP_COUNT}頭の排出率が上がっています。{PICKUP_WEEKS}週ごとに{PICKUP_COUNT}頭まとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
-        <dl className="rate-list">{pickup.horses.map(h => <div key={h.id}><dt>{h.name}<small>ピックアップ・SSR</small></dt><dd>{pct(PICKUP_RATES.each)}</dd></div>)}
-          <div><dt>ほかのSSR</dt><dd>{pct(PICKUP_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(PICKUP_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - PICKUP_RATES.sr)}</dd></div></dl>
-        <p className="muted">ピックアップの馬は、絵に出ている能力のまま入厩します（下の札で馬を切り替えられます）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
-      actions: horseActions('pickup', gachaPrice) },
+    ...pickup.horses.map((h, k): ShopItem => ({ id: 'pickup-' + k, name: h.name + ' ピックアップ', short: h.name,
+      label: <>{h.name}<small>ピックアップ</small></>,
+      art: <PickupArt horse={h} weeksLeft={pickup.weeksLeft} k={k} />,
+      thumb: <div className={'pk-thumb k' + k}><HorsePortrait horse={h} view="charge" /></div>,
+      say: h.name + 'の排出率アップ中！',
+      rates: <><p className="muted">{h.name}（SSR）の排出率が上がっています。{PICKUP_WEEKS}週ごとに、ピックアップの{PICKUP_COUNT}頭がまとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
+        <dl className="rate-list"><div><dt>{h.name}<small>ピックアップ・SSR</small></dt><dd>{pct(PICKUP_RATES.pick)}</dd></div>
+          <div><dt>ほかのSSR<small>今期のピックアップ馬は出ません</small></dt><dd>{pct(PICKUP_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(PICKUP_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - PICKUP_RATES.sr)}</dd></div></dl>
+        <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
+      actions: horseActions('pickup', gachaPrice, k) })),
     { id: 'breeder', name: '繁殖馬ガチャ', image: '/shop/breeding.webp', say: '配合の親になる名馬を迎えよう！',
       rates: <><p className="muted">引退した繁殖牝馬か種牡馬（半々）が1頭ずつ来ます。配合で父・母に選べます（自分の種牡馬は種付け料なし）。厩舎の頭数には数えません。</p>
         {rarityRates(BREEDER_RATES.ssr, BREEDER_RATES.sr)}
@@ -279,16 +274,16 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
   return <section className="gs">
     <div className="gs-head"><h1>ガチャショップ</h1><button className="gs-close" aria-label="閉じる" onClick={onClose}><X size={22} strokeWidth={3} /></button></div>
     <div className="gs-stage" onPointerDown={e => { drag.current = e.clientX; }} onPointerUp={e => { if (drag.current !== null && Math.abs(e.clientX - drag.current) > 40) go(e.clientX < drag.current ? 1 : -1); drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      <div key={item.id} className={'gs-pic' + (item.art ? ' has-art' : '')} style={{ ['--from' as string]: dir > 0 ? '36px' : '-36px' }} data-item={item.id}>
+      <div key={item.id} className={'gs-pic' + (item.art ? ' has-art' : '')} style={{ ['--from' as string]: dir > 0 ? '36px' : '-36px' }} data-item={item.id.startsWith('pickup') ? 'pickup' : item.id}>
         {item.art ?? pic(item, 800, 600)}
-        <strong className="gs-name">{item.name}</strong>
+        <strong className="gs-name">{item.label ?? item.name}</strong>
       </div>
       <button className="gs-rates" onClick={() => setRates(true)}>提供割合</button>
     </div>
     <div className="gs-thumbs" aria-label="ガチャ一覧">
       <button className="gs-arrow" aria-label="前のガチャ" onClick={() => go(-1)}><ChevronLeft size={30} strokeWidth={3.5} /></button>
       {[-1, 0, 1].map(k => { const it = at(k); return <button key={k} className={k === 0 ? 'cur' : ''} aria-label={it.name} aria-current={k === 0} onClick={() => go(k)}>
-        {it.thumb ?? pic(it, 160, 120)}<span>{it.id === 'pickup' ? 'ピックアップ' : it.name}</span></button>; })}
+        {it.thumb ?? pic(it, 160, 120)}<span className={(it.short ?? it.name).length >= 8 ? 'long' : undefined}>{it.short ?? it.name}</span></button>; })}
       <button className="gs-arrow" aria-label="次のガチャ" onClick={() => go(1)}><ChevronRight size={30} strokeWidth={3.5} /></button>
     </div>
     <div className="gs-dots" aria-hidden="true">{items.map((it, i) => <i key={it.id} className={i === index ? 'on' : ''} />)}</div>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
 import { HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { breederGachaPrice, expansionPrice, formatYen, gachaPrice, itemGachaPrice, MAX_STABLE_CAP } from '../lib/economy';
-import { ITEMS, drawBreeders, drawItems, drawPickup, feedBlock, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
+import { ITEMS, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
 import { saleQuote, sellHorse } from '../lib/horse-sale';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
 import { HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
@@ -56,7 +56,7 @@ export default function Page(){
  const [resultBack,setResultBack]=useState<View>('races');
  const [bulkPlan,setBulkPlan]=useState<number[]>();
  const [notice,setNotice]=useState('');
- const [gacha,setGacha]=useState<{horses:Horse[];kind:GachaKind}>();
+ const [gacha,setGacha]=useState<{horses:Horse[];kind:GachaKind;title?:string}>();
  const [itemResult,setItemResult]=useState<ItemDef[]>();
  const gachaPending=useRef(false);
  const [result,setResult]=useState<Result>();
@@ -412,7 +412,7 @@ export default function Page(){
   commit({...state,points:state.points-price,horses:[...state.horses,{...candidate,purchasePrice:price,ageDue:state.time+HORSE_AGE_WEEKS}],market:state.market.filter(h=>h.id!==candidate.id)});
   notify(candidate.name+'（'+rarity[candidate.rarity]+'）が入厩しました。');
  }
- function draw(kind:GachaKind,countToDraw:number){
+ function draw(kind:GachaKind,countToDraw:number,pick=0){
   if(gachaPending.current)return;
   const current=gameRef.current??state;
   const price=kind==='breeder'?breederGachaPrice(countToDraw):kind==='item'?itemGachaPrice(countToDraw):gachaPrice(countToDraw);
@@ -424,11 +424,11 @@ export default function Page(){
    setItemResult(got);
    return;
   }
-  const drawn=kind==='breeder'?drawBreeders(current,countToDraw):kind==='pickup'?drawPickup(countToDraw,current.time):drawHorses(countToDraw);
+  const drawn=kind==='breeder'?drawBreeders(current,countToDraw):kind==='pickup'?drawPickup(countToDraw,current.time,pick):drawHorses(countToDraw);
   const horses=drawn.map(h=>({...h,purchasePrice:price/countToDraw,ageDue:current.time+HORSE_AGE_WEEKS}));
   gachaPending.current=true;
   commit({...current,points:current.points-price,horses:[...current.horses,...horses]});
-  setGacha({horses,kind});
+  setGacha({horses,kind,title:kind==='pickup'?(pickupFor(current.time).horses[pick]?.name??'')+' ピックアップ':undefined});
  }
  function register(r:Race,value:string,jockeyId='apprentice'){
   const key=raceKey(state.time,r);
@@ -712,7 +712,7 @@ export default function Page(){
    {view==='league'&&<LeagueView game={state} configured={onlineConfigured} online={online} friends={friends} feed={feed} busy={busy}
     onRefresh={()=>{if(online)void act(()=>syncLeague(online.profile));}}/>}
   </main>
-  {gacha&&<Gacha horses={gacha.horses} title={gacha.kind==='breeder'?'繁殖馬ガチャ':gacha.kind==='pickup'?'ピックアップ新馬ガチャ':'新馬ガチャ'} breeder={gacha.kind==='breeder'} onClose={()=>{gachaPending.current=false;const kind=gacha.kind;setGacha(undefined);setStableTab(kind==='breeder'?'breed':'own');if(kind==='breeder')go('stable');window.scrollTo(0,0);}}/>}
+  {gacha&&<Gacha horses={gacha.horses} title={gacha.title??(gacha.kind==='breeder'?'繁殖馬ガチャ':'新馬ガチャ')} breeder={gacha.kind==='breeder'} onClose={()=>{gachaPending.current=false;const kind=gacha.kind;setGacha(undefined);setStableTab(kind==='breeder'?'breed':'own');if(kind==='breeder')go('stable');window.scrollTo(0,0);}}/>}
   {betPrompt&&(()=>{const r=betPrompt.race;const name=horseName(state,state.cards[raceKey(state.time,r)]?.registered??'','自分の馬');return <Sheet title={betPrompt.mode==='start'?'発走前に馬券を買いますか？':'今週は自分の馬が出走します'} close={()=>setBetPrompt(undefined)}>
    <p>{name}が{r.title}に出走します。{betPrompt.mode==='advance'?'このまま次の週へ進むと、このレースには出走しません。':''}自分の馬を含む馬券も、全券種で買えます。</p>
    <div className="actions"><button className="button gold-button" onClick={()=>{setBetPrompt(undefined);openOwnBet(r);}}><TicketIcon size={17}/>出馬表・馬券へ</button>
