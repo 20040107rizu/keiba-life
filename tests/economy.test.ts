@@ -390,3 +390,49 @@ test('tickets on a race with your own horse, including tickets on that horse, pa
  }
  assert.ok(hits > 0, 'some tickets on the own horse hit');
 });
+
+test('presale tickets: bought the week before, settled once in the race week with the latest horse; scratches and missed races refund', async () => {
+ const { jockeyOf } = await import('../lib/jockeys');
+ const base = { ...initialGame(), time: debut.week - 1 };
+ const key = '1-' + debut.week + '-' + debut.title;
+ const registered = { ...base, cards: { [key]: { registered: base.horses[0].id, entries: [], tickets: [] } } };
+ const fresh = cardFor(registered, debut);
+ const own = fresh.entries.find(e => e.owned)!.number;
+ const other = fresh.entries.find(e => !e.owned)!.number;
+ const tickets = [{ type: 0, numbers: [own], stake: 1000 }, { type: 4, numbers: [own, other], stake: 500 }, { type: 2, numbers: [own, other], stake: 300 }, { type: 0, numbers: [other], stake: 200 }];
+ const presold = { ...registered, points: registered.points - 2000, cards: { [key]: { ...fresh, tickets } } };
+ // 週送りで消えず、開催週に自分の馬が最新の状態になる
+ const advanced = advance(presold, 1, base.horses[0].id, seeded('presale'));
+ const plain = advance({ ...base, cards: {} }, 1, base.horses[0].id, seeded('presale'));
+ assert.equal(week(advanced.time), debut.week);
+ const card = advanced.cards[key];
+ assert.equal(card.tickets.length, 4);
+ const ownNow = advanced.horses.find(h => h.id === base.horses[0].id)!;
+ assert.ok(eligible(ownNow, debut));
+ assert.deepEqual(card.entries.find(e => e.owned)!.horse.values, ownNow.values);
+ assert.equal(advanced.points - plain.points, -2000, '前売りの代金以外は同じ');
+ assert.ok(advanced.report.some(line => line.includes('前売り')));
+ const { game: settled, result } = runRace(advanced, debut, cardFor(advanced, debut), seeded('presale-race'));
+ const fee = jockeyOf(card.jockeyId).fee;
+ assert.equal(settled.points, advanced.points + result.prize + result.payouts.reduce((a, b) => a + b, 0) - fee);
+ assert.equal(settled.cards[key], undefined);
+ assert.equal(runRace(settled, debut, card).game, settled, '二重精算しない');
+ // 出走取消：開催週に出られなければ、その馬（枠連はその枠）を含む馬券を返還し、ほかの馬券は残す
+ const hurt = { ...presold, horses: presold.horses.map((h, i) => (i === 0 ? { ...h, injury: 3, injuryName: '捻挫' } : h)) };
+ const hurtPlain = { ...base, cards: {}, horses: hurt.horses };
+ const scratched = advance(hurt, 1, base.horses[1].id, seeded('s'));
+ const scratchPlain = advance(hurtPlain, 1, base.horses[1].id, seeded('s'));
+ const sc = scratched.cards[key];
+ assert.equal(sc.registered, null);
+ assert.ok(!sc.entries.some(e => e.owned));
+ assert.equal(sc.entries.length, 8);
+ assert.equal(new Set(sc.entries.map(e => e.horse.name)).size, 8);
+ assert.deepEqual(sc.tickets, [{ type: 0, numbers: [other], stake: 200 }]);
+ assert.equal(scratched.points - scratchPlain.points, -200, '自分の馬を含む1,800円は返還');
+ assert.ok(scratched.report.some(line => line.includes('出走取消')));
+ // 開催されずに週が過ぎた馬券は全額返還（取り残さない）
+ const skipped = advance(presold, 2, base.horses[0].id, seeded('skip'));
+ const skippedPlain = advance({ ...base, cards: {} }, 2, base.horses[0].id, seeded('skip'));
+ assert.equal(skipped.cards[key], undefined);
+ assert.equal(skipped.points - skippedPlain.points, 0);
+});

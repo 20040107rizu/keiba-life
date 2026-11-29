@@ -6,7 +6,7 @@ import { automaticJockey, jockeyOf } from './jockeys';
 import { races, type Race } from './races';
 import { clamp, seeded, shuffle, type Random } from './random';
 import { simulateRace, strength, type RaceSnapshot } from './race-engine';
-import { combo, makeOdds, winningCombos } from './odds';
+import { combo, frameOf, makeOdds, winningCombos } from './odds';
 
 export { types, picks, ordered, combo, makeOdds, frameOf, takeout, winningCombos, popularity, type OddsFunction } from './odds';
 export { strength, simulateRace, liveOrder, liveComment, formatTime, distanceBand, paceLabel, type RaceSnapshot, type LiveRunner } from './race-engine';
@@ -425,13 +425,31 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
     const injury = h.injury ? '休養 残り' + h.injury + '週' + (h.injuryName ? '（' + h.injuryName + '）' : '') : h.recovery ? 'ケガ明け' : '';
     return h.name + '｜' + [gains, status, injury, ...(events.get(h.id) ?? [])].filter(Boolean).join(' / ');
   });
-  const cards = Object.fromEntries(Object.entries(game.cards).filter(([key, card]) => {
+  // 出馬表：開催前のものは残す。馬券（前売りを含む）のあるレースは、開催週に入ったら自分の馬を最新の状態にし、
+  // 出られなくなっていれば出走取消として、その馬を含む馬券を返還。開催されずに過ぎた馬券は全額返還（二重精算・取り残し防止）
+  const cardNotes: string[] = [];
+  const cards: Record<string, Card> = {};
+  for (const [key, card] of Object.entries(game.cards)) {
     const race = races.find(r => raceKey(game.time, r) === key);
-    return (race && year(time) === year(game.time) && race.week >= week(time)) || card.tickets.length > 0;
-  }));
+    const upcoming = !!race && year(time) === year(game.time) && race.week >= week(time);
+    if (!card.tickets.length) { if (upcoming) cards[key] = card; continue; }
+    if (!race || !upcoming) {
+      const back = card.tickets.reduce((sum, t) => sum + t.stake, 0);
+      points += back;
+      cardNotes.push((race?.title ?? 'レース') + '｜開催されなかった馬券 ' + formatYen(back) + ' を返還');
+      continue;
+    }
+    if (race.week !== week(time)) { cards[key] = card; continue; }
+    const day = raceDayCard({ ...game, time, horses }, race, card);
+    points += day.refund;
+    if (day.note) cardNotes.push(day.note);
+    else cardNotes.push(race.title + '｜前売りの馬券があります（今週発走）');
+    cards[key] = day.card;
+  }
   report.unshift('オーナー手当 +' + formatYen(allowanceTotal));
   if (boardingTotal) report.unshift('預託料 -' + formatYen(boardingTotal));
   report.unshift(...refundLines);
+  report.unshift(...cardNotes);
   const lastTraining: TrainingLog[] = horses.flatMap(h => {
     const old = before.find(v => v.id === h.id);
     if (!old || old.retired) return [];
@@ -521,6 +539,34 @@ export function field(game: Game, race: Race, registered: string | null, jockeyI
     const h = owned && active ? active : cpu;
     return { number: i + 1, frame: i + 1, horse: h, strength: strength(h, race), owned, jockeyId: owned ? jockeyOf(jockeyId).id : automaticJockey(i + 1) };
   });
+}
+
+/**
+ * 馬券を買ってある（前売りを含む）出馬表を、開催週の状態にする。
+ * 自分の馬は最新の能力・調子で走る。出走できなくなっていたら（ケガ・疲労・クラス違い・売却など）出走取消にして、
+ * その枠には別の馬を入れ、その馬を含む馬券（枠連はその枠を含む馬券）と登録料を返還する
+ */
+export function raceDayCard(game: Game, race: Race, card: Card): { card: Card; refund: number; note?: string } {
+  const own = card.entries.find(e => e.owned);
+  if (!own) return { card, refund: 0 };
+  const horse = game.horses.find(h => h.id === own.horse.id);
+  if (horse && eligible(horse, race))
+    return { card: { ...card, entries: card.entries.map(e => (e === own ? { ...e, horse, strength: strength(horse, race) } : e)) }, refund: 0 };
+  const size = card.entries.length;
+  const names = new Set(card.entries.filter(e => e !== own).map(e => e.horse.name));
+  const pool = field(game, race, null);
+  const sub = [pool[own.number - 1], ...pool].find(e => e && !names.has(e.horse.name)) ?? pool[own.number - 1];
+  const entry: Entry = { ...sub, number: own.number, frame: own.frame, owned: false, jockeyId: automaticJockey(own.number) };
+  const hit = (t: Ticket) => (t.type === 2 ? t.numbers.includes(frameOf(own.number, size)) : t.numbers.includes(own.number));
+  const tickets = card.tickets.filter(t => !hit(t));
+  const back = card.tickets.filter(hit).reduce((sum, t) => sum + t.stake, 0);
+  const fee = card.registrationFee ?? 0;
+  const name = horse?.name ?? horseName(game, own.horse.id, own.horse.name);
+  return {
+    card: { ...card, registered: null, registrationFee: undefined, entries: card.entries.map(e => (e === own ? entry : e)), tickets },
+    refund: back + fee,
+    note: race.title + '｜' + name + 'が出走取消。' + (back ? 'この馬を含む馬券 ' + formatYen(back) + (fee ? '・登録料 ' + formatYen(fee) : '') + ' を返還' : fee ? '登録料 ' + formatYen(fee) + ' を返還' : '馬券の返還はありません'),
+  };
 }
 
 export function cardFor(game: Game, race: Race): Card {
