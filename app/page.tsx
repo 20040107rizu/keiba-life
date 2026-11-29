@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
+import { Activity, ArrowLeft, Bandage, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
 import { HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { breederGachaPrice, expandedCap, expansionPrice, formatYen, gachaPrice, itemGachaPrice, MAX_STABLE_CAP } from '../lib/economy';
 import { ITEMS, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
@@ -552,7 +552,7 @@ export default function Page(){
  function horseRow(h:Horse){
   return <button className="horse-row" key={h.id} onClick={()=>{openHorse(h);if(coach===1)setCoach(2);}}>
    <HorsePhoto horse={h}/><span className="horse-info"><strong>{h.name} <RankBadge horse={h}/></strong><small>{ageLabel(h)} {h.sex} <span className="sep">·</span> {h.retired?retiredLabel(h):isFoal(h)?'育成中':grade(h.level)}</small><span className="chip">{styles[h.style]}</span></span>
-   <span className="condition"><span className={h.form>=3?'green':h.form<=1?'danger':'amber'}><Activity size={14}/>{isFoal(h)?'育成牧場':h.retired?'引退':h.injury?'休養中':forms[h.form]}</span><span className="fatigue"><span>疲労</span><Meter value={h.fatigue}/><b>{h.fatigue}%</b></span></span><ChevronRight size={16} className="row-chevron"/>
+   <span className="condition"><span className={!h.retired&&!isFoal(h)&&h.injury?'danger':h.form>=3?'green':h.form<=1?'danger':'amber'}>{!isFoal(h)&&!h.retired&&h.injury?<Bandage size={14} aria-label="ケガ"/>:<Activity size={14}/>}{isFoal(h)?'育成牧場':h.retired?'引退':h.injury?'休養中':forms[h.form]}</span><span className="fatigue"><span>疲労</span><Meter value={h.fatigue}/><b>{h.fatigue}%</b></span></span><ChevronRight size={16} className="row-chevron"/>
   </button>;
  }
  function raceCard(r:Race){
@@ -634,7 +634,7 @@ export default function Page(){
      <div className="side-col left">
       <SideTile label="通知" color="#e8890c" icon={<Bell size={25}/>} badge={unread>0} onClick={()=>go('inbox')} ariaLabel={unread?'通知（未読'+unread+'件）':'通知'}/>
       <SideTile label="戦績" color="#1f6fd0" icon={<Medal size={25}/>} onClick={()=>go('rank')}/>
-      <SideTile label="厩舎" color="#2a9a4a" icon={<Warehouse size={25}/>} badge={stableAlert} onClick={()=>{setStableTab('own');go('stable');}}/>
+      <SideTile label="厩舎" color="#2a9a4a" icon={<Warehouse size={25}/>} badge={stableAlert} badgeIcon={<Bandage size={14} strokeWidth={2.6}/>} badgeLabel="ケガをしている馬がいます" onClick={()=>{setStableTab('own');go('stable');}}/>
       <SideTile label="調教" color="#d9382f" icon={<Zap size={25}/>} badge={trainingTodo} onClick={()=>openHorse(state.horses.find(h=>!h.retired&&!isFoal(h))??horse,'training')}/>
       <SideTile label="配合" color="#d6477f" icon={<Dna size={25}/>} onClick={()=>{setStableTab('breed');go('stable');}}/>
      </div>

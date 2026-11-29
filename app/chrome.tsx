@@ -120,11 +120,12 @@ export function RaceBand({ race, weeksLeft }: { race?: Race; weeksLeft: number }
 }
 
 /* ───────── 縁のアイコンボタン ───────── */
-export function SideTile({ label, color, icon, badge, onClick, coach, ariaLabel }: { label: string; color: string; icon: ReactNode; badge?: boolean | number; onClick: () => void; coach?: string; ariaLabel?: string }) {
-  return <button type="button" className="side-tile" data-coach={coach} data-tile={label} aria-label={(ariaLabel ?? label) + (badge ? '（お知らせあり）' : '')} onClick={onClick}>
+/** badgeIcon を渡すと「!」の代わりにそのアイコンを赤丸に出す（厩舎＝ケガの絆創膏）。badgeLabel は読み上げ用 */
+export function SideTile({ label, color, icon, badge, badgeIcon, badgeLabel, onClick, coach, ariaLabel }: { label: string; color: string; icon: ReactNode; badge?: boolean | number; badgeIcon?: ReactNode; badgeLabel?: string; onClick: () => void; coach?: string; ariaLabel?: string }) {
+  return <button type="button" className="side-tile" data-coach={coach} data-tile={label} aria-label={(ariaLabel ?? label) + (badge ? '（' + (badgeLabel ?? 'お知らせあり') + '）' : '')} onClick={onClick}>
     <span className="tile-art" style={{ background: `linear-gradient(160deg, ${color}, color-mix(in srgb, ${color} 55%, #000))` }}>{icon}</span>
     <span className="tile-label">{label}</span>
-    {badge ? <i className="tile-badge" aria-hidden="true">!</i> : null}
+    {badge ? <i className={'tile-badge' + (badgeIcon ? ' icon' : '')} aria-hidden="true">{badgeIcon ?? '!'}</i> : null}
   </button>;
 }
 
