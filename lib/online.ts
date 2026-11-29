@@ -58,7 +58,8 @@ export type OnlineState = { profile: Profile; league: League | null; members: Me
 
 // 保存時に厩舎を公開するための現在の状態
 let context: { userId: string; nickname: string; leagueId: string | null } | null = null;
-const cleanNickname = (s: string) => s.trim().slice(0, 20);
+/** 名前：制御文字・ゼロ幅文字を除き、連続する空白を1つに（見えない名前・なりすましを防ぐ） */
+export const cleanNickname = (s: string) => s.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
 const SAVE_KEY = 'keiba-life';
 
 /** ログイン中ならプロフィールを返す（匿名ログインはこの端末のブラウザに保持される） */
@@ -300,11 +301,12 @@ export function createSyncedStorage(userId: string, onError?: () => void): GameS
       return owner && owner !== userId ? migrate(undefined) : local.load();
     },
     async save(game) {
-      window.localStorage.setItem(SAVE_KEY + '-owner', userId);
-      await local.save(game);
+      // 端末に保存できなくても（容量不足など）クラウドには保存する
       pending = game;
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), 2500);
+      window.localStorage.setItem(SAVE_KEY + '-owner', userId);
+      await local.save(game);
     },
   };
 }

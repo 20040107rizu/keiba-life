@@ -17,7 +17,7 @@ import { races, type Race } from '../lib/races';
 import { gameStorage, setGameStorage } from '../lib/storage';
 import { ageLabel, retiredLabel } from '../lib/breeding';
 import { applyPrizes, leagueProgress, withFriends, type SharedResult, type StableSnapshot } from '../lib/league';
-import { claimPrizes, createSyncedStorage, currentProfile, fetchFeed, fetchStables, issueTransferCode, loadLeague, onlineConfigured, postResult, publishNow, publishStable, restoreTransfer, savedTransferCode, signIn, type OnlineState, type Profile } from '../lib/online';
+import { claimPrizes, cleanNickname, createSyncedStorage, currentProfile, fetchFeed, fetchStables, issueTransferCode, loadLeague, onlineConfigured, postResult, publishNow, publishStable, restoreTransfer, savedTransferCode, signIn, type OnlineState, type Profile } from '../lib/online';
 import { Yen, Grade, OwnBand, StatRank, RankBadge, HorsePhoto, Meter, Silk, amount, grade, marker, runnerName } from './ui';
 import dynamic from 'next/dynamic';
 import { prepareRaceAudio, type RaceAudioMode } from './race-voice-unlock';
@@ -46,6 +46,7 @@ const patterns=['縦縞','たすき','山形','一文字','無地','星'];
 export default function Page(){
  const [game,setGame]=useState<Game>();
  const [view,setView]=useState<View>('home');
+ const viewRef=useRef<View>('home');
  const [horseId,setHorseId]=useState('');
  const [raceChoice,setRaceChoice]=useState<Race>();
  const [ticketType,setTicketType]=useState(0);
@@ -131,6 +132,24 @@ export default function Page(){
   }
  })();},[]);
  useEffect(()=>{const t=setTimeout(()=>setBootDone(true),1700);return ()=>clearTimeout(t);},[]);
+ // 「戻る」：積んだ履歴の画面へ。中継中は戻らない（結果を見てから）
+ useEffect(()=>{
+  // 最初の履歴は Next.js のもの（__NA）なので書き換えない。keibaView がなければホーム
+  const onPop=(e:PopStateEvent)=>{
+   const target=(e.state?.keibaView as View|undefined)??'home';
+   if(viewRef.current==='watch'){try{window.history.pushState({keibaView:'watch'},'');}catch{/* なし */}return;}
+   viewRef.current=target;setView(target);setBulkPlan(undefined);setSelected([]);window.scrollTo(0,0);
+  };
+  window.addEventListener('popstate',onPop);
+  return ()=>window.removeEventListener('popstate',onPop);
+ },[]);
+ // 引き継ぎコードがないままだと、ブラウザーのデータが消えたとき（iPhoneのSafariは長く開かないと消えることがある・機種変更）にセーブを戻せない。少し遊んだら一度だけ知らせる
+ const uid=online?.profile.userId;
+ useEffect(()=>{
+  if(!uid||transfer||(game?.history.length??0)<3)return;
+  inbox.add([{id:'transfer-reminder:'+uid,title:'引き継ぎコードを発行しておきましょう',detail:'機種変更やブラウザーのデータ削除のあとでも、コードがあれば今のセーブを戻せます。メニュー →「アカウント」から発行できます。',target:'settings'}]);
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[uid,transfer,game?.history.length]);
  useEffect(()=>{
   if(process.env.NODE_ENV!=='production')return;
   // 新しい版の確認：/version.json（no-store）が自分の版と違えば、SW更新＋古いキャッシュ削除＋再読み込み。
@@ -254,11 +273,13 @@ export default function Page(){
  }
  useEffect(()=>{
   if(!online?.league||busy)return;
+  // 読み取り回数（Firestore の無料枠：1日5万回）を抑える：リーグ・ランキング・出馬表では45秒、ほかの画面では3分ごと
+  const gap=view==='league'||view==='rank'||view==='bet'||view==='races'||view==='cup'?45000:180000;
   const refresh=()=>{
-   if(document.visibilityState==='visible'&&Date.now()-lastSync.current>=20000)void syncLeague(online.profile);
+   if(document.visibilityState==='visible'&&Date.now()-lastSync.current>=gap)void syncLeague(online.profile);
   };
   refresh();
-  const interval=window.setInterval(refresh,20000);
+  const interval=window.setInterval(refresh,15000);
   document.addEventListener('visibilitychange',refresh);
   return ()=>{
    window.clearInterval(interval);
@@ -278,6 +299,9 @@ export default function Page(){
  }
  function go(target:View){
   if(target!=='training')setBulkPlan(undefined);
+  // 端末の「戻る」（Androidの戻るボタン・iPhoneのスワイプ）で前の画面へ戻れるよう、画面ごとに履歴を1つ積む
+  if(target!==viewRef.current){try{if(viewRef.current==='watch')window.history.replaceState({keibaView:target},'');else window.history.pushState({keibaView:target},'');}catch{/* 履歴が使えなくても遊べる */}}
+  viewRef.current=target;
   setView(target);
   if(coach===0&&target==='stable')setCoach(1);
 
@@ -287,8 +311,9 @@ export default function Page(){
   window.scrollTo(0,0);
  }
  async function saveNickname(){
-  const name=nameDraft.trim();
-  if(!name||!gameRef.current)return;
+  const name=cleanNickname(nameDraft);
+  if(!name){setAccountError('名前を入力してください（空白や見えない文字だけの名前は使えません）。');return;}
+  if(!gameRef.current)return;
   setAccountError('');
   setBusy(true);
   try{
@@ -324,7 +349,7 @@ export default function Page(){
  if(!game||!bootDone)return <LoadingScreen/>;
  const accountForm=<form className="account-form" onSubmit={e=>{e.preventDefault();void saveNickname();}}>
   <label className="field">あなたの名前（ニックネーム）<input autoComplete="nickname" maxLength={20} value={nameDraft} onChange={e=>setNameDraft(e.target.value)}/></label>
-  <button className="button primary" disabled={busy||!nameDraft.trim()}>{nickname?'名前を保存':'この名前ではじめる'}</button>
+  <button className="button primary" disabled={busy||!cleanNickname(nameDraft)}>{nickname?'名前を保存':'この名前ではじめる'}</button>
  </form>;
  const restoreForm=<form className="account-form" onSubmit={e=>{e.preventDefault();restoreAccount();}}>
   <label className="field">引き継ぎコード<input autoCapitalize="none" autoComplete="off" spellCheck={false} value={transferDraft} onChange={e=>setTransferDraft(e.target.value)}/></label>
@@ -332,7 +357,8 @@ export default function Page(){
   <button type="button" className="text-button" onClick={()=>{setRestoring(false);setAccountError('');}}>戻る</button>
  </form>;
  if(!nickname)return <main className="first-run"><h1>競馬ライフ</h1><p>リーグで使う名前を登録しましょう。</p>{restoring?restoreForm:accountForm}
-  {onlineConfigured&&!restoring&&<button className="button outline" onClick={()=>setRestoring(true)}>引き継ぎコードを使う</button>}
+  {onlineConfigured&&!restoring&&<><button className="button outline" onClick={()=>setRestoring(true)}>引き継ぎコードを使う</button>
+   <p className="muted first-run-note">Safari とホーム画面に追加したアプリ、別のスマホでは、セーブが別々になります。前に遊んだ方の「メニュー → アカウント」で引き継ぎコードを発行して、ここに入力してください。</p></>}
   {accountError&&<p className="danger" role="alert">{accountError}</p>}
  </main>;
  const state=game;
@@ -894,7 +920,7 @@ export default function Page(){
     <Silhouette tone={{r:40,g:120,b:66,a:0.2}} className="bar-sil"/>
     <div className="points"><small>所持金</small><strong title={formatYen(state.points)}>{formatYen(state.points,true)}</strong>{(state.debt??0)>0&&<small className="debt">借入 {formatYen(state.debt!,true)}</small>}</div>
     <button className="bar-buy" disabled={view==='watch'} onClick={()=>{if(view==='bet'&&targetRace&&(!currentRace||canSell)){document.getElementById('ticket-order')?.scrollIntoView({block:'start'});return;}if(currentRace)openBet(currentRace);else{setRaceChoice(undefined);go('bet');}}}><span className="coin" aria-hidden="true"><Coins size={22}/></span><span className="bar-text"><strong>馬券を買う</strong><small>{view==='watch'?'現在レース中':view==='bet'&&canSell?'購入額を入力':currentRace?'今週発売中':presaleWeek?'前売り発売中':'開催週に発売'}</small></span><Plus size={18} strokeWidth={3}/></button>
-    <button className="bar-next" data-coach="week" disabled={view==='watch'} onClick={()=>{if(locked){setRaceChoice(locked);go('races');notify('購入済みの馬券があります。先にレースを開催しましょう。');return;}moveTime(false);}}><Silhouette tone={{r:255,g:255,b:255,a:0.22}} className="next-sil"/><span className="bar-text"><strong>次の週へ</strong><small>{view==='watch'?'結果を確認してから':locked?'先に馬券を精算':'調教を実施し1週進む'}</small></span><ArrowRight size={20} strokeWidth={3}/></button>
+    <button className="bar-next" data-coach="week" disabled={view==='watch'} onClick={()=>{if(locked){setRaceChoice(locked);go('races');notify('購入済みの馬券があります。先にレースを開催しましょう。');return;}moveTime(false);}}><Silhouette tone={{r:255,g:255,b:255,a:0.22}} className="next-sil"/><span className="bar-text"><strong>次の週へ</strong><small>{view==='watch'?'結果を確認してから':locked?'先に馬券を精算':'調教して1週進む'}</small></span><ArrowRight size={20} strokeWidth={3}/></button>
    </div>
    </>}
    <nav className="bottom" aria-label="メインナビゲーション"><div>{tabs.map(([key,label,Icon])=><button key={key} data-coach-nav={key} className={activeTab===key?'current':''} aria-current={activeTab===key?'page':undefined} onClick={()=>{if(key==='training'){const first=state.horses.find(h=>!h.retired&&!isFoal(h));if(first)openHorse(first,'training');else{setStableTab('own');go('stable');notify('調教できる現役馬がいません。');}return;}if(key==='stable')setStableTab('own');if(key==='bet')setRaceChoice(currentRace);go(key);}}><Icon size={20} strokeWidth={2}/><span>{label}</span>{key==='training'&&trainingTodo&&<em className="nav-badge" aria-label="未確定の調教あり">!</em>}</button>)}</div></nav>

@@ -126,7 +126,7 @@ export function RaceBand({ race, weeksLeft }: { race?: Race; weeksLeft: number }
 export function SideTile({ label, color, icon, badge, badgeIcon, badgeLabel, onClick, coach, ariaLabel }: { label: string; color: string; icon: ReactNode; badge?: boolean | number; badgeIcon?: ReactNode; badgeLabel?: string; onClick: () => void; coach?: string; ariaLabel?: string }) {
   return <button type="button" className="side-tile" data-coach={coach} data-tile={label} aria-label={(ariaLabel ?? label) + (badge ? '（' + (badgeLabel ?? 'お知らせあり') + '）' : '')} onClick={onClick}>
     <span className="tile-art" style={{ background: `linear-gradient(160deg, ${color}, color-mix(in srgb, ${color} 55%, #000))` }}>{icon}</span>
-    <span className="tile-label">{label}</span>
+    <span className={'tile-label' + (label.length >= 4 ? ' long' : '')}>{label}</span>
     {badge ? <i className={'tile-badge' + (badgeIcon ? ' icon' : '')} aria-hidden="true">{badgeIcon ?? '!'}</i> : null}
   </button>;
 }

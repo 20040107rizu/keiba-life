@@ -12,8 +12,10 @@ export function Coach({ tip, skip }: { tip: Tip; skip: () => void }) {
   try{if(node?.matches(':popover-open'))node.hidePopover();node?.showPopover?.();}catch{/* use the same fixed overlay on older browsers */}
   const target=document.querySelector<HTMLElement>(tip.target);
   const found=target?.getBoundingClientRect();
-  if(found&&(found.top<80||found.bottom>innerHeight-140)&&target&&!target.closest('.dock')){
-   target.scrollIntoView({block:'center'});
+  // 下の固定バー（ドック・馬券の購入欄・タブ）に隠れない位置まで動かす。小さい画面（360×740など）では購入欄が高く、出馬表の馬名が隠れていた
+  const covered=Math.min(innerHeight,...Array.from(document.querySelectorAll<HTMLElement>('.dock, nav.bottom'),e=>e.getBoundingClientRect().top).filter(t=>t>0));
+  if(found&&target&&!target.closest('.dock')&&(found.top<80||found.bottom>covered-12)){
+   window.scrollBy({top:found.top-Math.max(80,80+(covered-80-found.height)/2),behavior:'instant' as ScrollBehavior});
   }
   const update=()=>{
    const current=document.querySelector<HTMLElement>(tip.target)?.getBoundingClientRect();

@@ -975,3 +975,34 @@ test('owners cup prize is paid exactly once, also after reload and for a sold ho
  // 出ていない人には入らない
  assert.equal(settleCup(game, [result], 'someone').settled.length, 0);
 });
+
+test('nicknames: invisible characters and extra spaces are removed, 20 characters max', async () => {
+ const { cleanNickname } = await import('../lib/online');
+ assert.equal(cleanNickname('  たろう  '), 'たろう');
+ assert.equal(cleanNickname('た\u200bろ\u200dう'), 'たろう');
+ assert.equal(cleanNickname('\u200b\u200b'), '', 'a name of only invisible characters is empty (cannot register)');
+ assert.equal(cleanNickname('山田   太郎'), '山田 太郎');
+ assert.equal(cleanNickname('あ'.repeat(30)).length, 20);
+});
+
+test('save quota fallback keeps results but drops old race replays; local storage retries with it', async () => {
+ const { compactForQuota, createLocalStorage } = await import('../lib/storage');
+ const base = initialGame();
+ let g = base;
+ for (const race of races.slice(0, 8)) { g = { ...g, time: race.week }; g = runRace(g, race, cardFor(g, race), seeded('q' + race.title)).game; }
+ const small = compactForQuota(g);
+ assert.equal(g.history.length, 8);
+ assert.equal(small.history.length, g.history.length);
+ assert.ok(small.history.slice(0, 5).every((r, i) => r.timeline.length === g.history[i].timeline.length));
+ assert.ok(small.history.slice(5).every(r => r.timeline.length === 0));
+ assert.deepEqual(small.history.map(r => r.order.map(e => e.horse.id)), g.history.map(r => r.order.map(e => e.horse.id)));
+ // 容量不足を真似る：大きいときだけ失敗する localStorage
+ const full = serialize(g).length, mem: Record<string, string> = {};
+ (globalThis as any).window = { localStorage: { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { if (v.length >= full) throw new Error('QuotaExceededError'); mem[k] = v; } } };
+ try {
+  await createLocalStorage('q').save(g);
+  assert.ok(mem.q && mem.q.length < full);
+  assert.equal(migrate(JSON.parse(mem.q)).history.length, g.history.length);
+ } finally { delete (globalThis as any).window; }
+});
+

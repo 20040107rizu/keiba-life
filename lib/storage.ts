@@ -353,7 +353,14 @@ export function createLocalStorage(key = 'keiba-life', legacyKeys: string[] = []
       }
     },
     async save(game) {
-      store()?.setItem(key, serialize(game));
+      const ls = store();
+      if (!ls) return;
+      try {
+        ls.setItem(key, serialize(game));
+      } catch {
+        // 容量不足（長く遊ぶと履歴が大きくなる）：古いレースの中継データだけ外して保存し直す（着順・払戻・戦績は残る）
+        ls.setItem(key, serialize(compactForQuota(game)));
+      }
     },
   };
 }
@@ -378,3 +385,9 @@ export const gameStorage: GameStorage = {
   load: () => backend.load(),
   save: game => backend.save(game),
 };
+
+/** 端末の保存容量が足りないとき用：直近5レース以外の中継データ（timeline）を外す。着順・タイム・払戻・ランキングに使う値はそのまま */
+export function compactForQuota(game: Game): Game {
+  return { ...game, history: game.history.map((r, i) => (i < 5 || !r.timeline?.length ? r : { ...r, timeline: [] })) };
+}
+

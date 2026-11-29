@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-export type Destination = 'home' | 'result' | 'training' | 'league' | 'cup';
+export type Destination = 'home' | 'result' | 'training' | 'league' | 'cup' | 'settings';
 export type Alert = {
  id: string;
  title: string;
