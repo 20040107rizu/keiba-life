@@ -15,6 +15,7 @@ import { EntryInfo, HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Shee
 import { registrationPreview } from '../lib/registration-preview';
 import { races, type Race } from '../lib/races';
 import { gameStorage, setGameStorage, takeRecovery } from '../lib/storage';
+import { STABLE_SORTS, isStableSort, powerLabel, sortHorses, type StableSort } from '../lib/stable-sort';
 import { ageLabel, retiredLabel } from '../lib/breeding';
 import { applyPrizes, leagueProgress, withFriends, type SharedResult, type StableSnapshot } from '../lib/league';
 import { claimPrizes, cleanNickname, createSyncedStorage, currentProfile, fetchFeed, fetchStables, issueTransferCode, loadLeague, onlineConfigured, postResult, publishNow, publishStable, restoreTransfer, savedTransferCode, signIn, type OnlineState, type Profile } from '../lib/online';
@@ -53,7 +54,8 @@ export default function Page(){
  const [selected,setSelected]=useState<number[]>([]);
  const [stakeText,setStakeText]=useState('100');
  const stake=Number(stakeText||0);
- const [stableSort,setStableSort]=useState('rank');
+ const [stableSort,setStableSortState]=useState<StableSort>('total');
+ const setStableSort=(v:string)=>{if(isStableSort(v)){setStableSortState(v);writeDevice('stableSort',v);}};
  const [rename,setRename]=useState<string>();
  const [registration,setRegistration]=useState<{race:Race; horseId:string; jockeyId:string}>();
  /** 自分の馬が出るレースを、馬券を買わずに発走／素通りしようとしたときの確認 */
@@ -109,6 +111,7 @@ export default function Page(){
  useEffect(()=>{void (async()=>{
   setAdvisor(readDevice('advisor', true));
   setTrainingFx(readDevice('trainingFx', true));
+  {const saved=readDevice<string>('stableSort','total');if(isStableSort(saved))setStableSortState(saved);}
   setPaddockFx(readDevice('paddockFx', true));
   setShowNumbers(readDevice('raceHorseNumbers', true));
   setRaceAudioDefault(readDevice('raceAudioDefault',false));
@@ -391,7 +394,7 @@ export default function Page(){
   ? (ridingFees?'騎乗料を差し引いた購入可能額を超えています。':'所持金を超えています。')
   : stake<100?'100円以上を入力してください。':stake%100?'100円単位で入力してください。':'';
  const setStake=(value:number)=>setStakeText(String(value));
- const sortedHorses=[...state.horses].sort((a,b)=>stableSort==='name'?a.name.localeCompare(b.name,'ja'):stableSort==='age'?a.age-b.age:b.rarity-a.rarity);
+ const sortedHorses=sortHorses(state.horses,stableSort);
  function currentName(e:Entry){
   if(e.owned)return runnerName({...e,horse:{...e.horse,name:horseName(state,e.horse.id,e.horse.name)}});
   if(!e.ownerId)return runnerName(e);
@@ -629,7 +632,7 @@ export default function Page(){
  function showResult(value:Result,origin:View='races'){setResultBack(origin);setResult(value);go('result');}
  function horseRow(h:Horse){
   return <button className="horse-row" key={h.id} onClick={()=>{openHorse(h);if(coach===1)setCoach(2);}}>
-   <HorsePhoto horse={h}/><span className="horse-info"><strong>{h.name} <RankBadge horse={h}/></strong><small>{ageLabel(h)} {h.sex} <span className="sep">·</span> {h.retired?retiredLabel(h):isFoal(h)?'育成中':grade(h.level)}</small><span className="chip">{styles[h.style]}</span></span>
+   <HorsePhoto horse={h}/><span className="horse-info"><strong>{h.name} <RankBadge horse={h}/></strong><small>{ageLabel(h)} {h.sex} <span className="sep">·</span> {h.retired?retiredLabel(h):isFoal(h)?'育成中':grade(h.level)}</small><span className="horse-tags"><span className="chip">{styles[h.style]}</span>{!isFoal(h)&&(()=>{const p=powerLabel(h,stableSort);return <span className="horse-power">{p.label} <b>{p.value.toLocaleString('ja-JP')}</b></span>;})()}</span></span>
    <span className="condition"><span className={!h.retired&&!isFoal(h)&&h.injury?'danger':h.form>=3?'green':h.form<=1?'danger':'amber'}>{!isFoal(h)&&!h.retired&&h.injury?<Bandage size={14} aria-label="ケガ"/>:<Activity size={14}/>}{isFoal(h)?'育成牧場':h.retired?'引退':h.injury?'休養中':forms[h.form]}</span><span className="fatigue"><span>疲労</span><Meter value={h.fatigue}/><b>{h.fatigue}%</b></span></span><ChevronRight size={16} className="row-chevron"/>
   </button>;
  }
@@ -741,7 +744,7 @@ export default function Page(){
    {view==='stable'&&<>
     <div className="section-head"><div><Warehouse size={22}/><h1>厩舎</h1><span className={'count'+(count+(state.pregnancies??[]).length>state.stableCap?' over':'')}>{count} / {state.stableCap}頭</span></div><button onClick={()=>{setSilk(state.silks);go('silks');}}><Shirt size={16}/> 勝負服</button></div>
     <div className="segmented stable-tabs"><button className={stableTab==='own'?'active':''} onClick={()=>setStableTab('own')}>所有馬</button><button className={stableTab==='market'?'active':''} onClick={()=>setStableTab('market')}>セリ・ガチャ</button><button className={stableTab==='breed'?'active':''} onClick={()=>setStableTab('breed')}>配合</button><button className={stableTab==='archive'?'active':''} onClick={()=>setStableTab('archive')}>殿堂</button></div>
-    {stableTab==='own'&&<div className="stable-tools"><label>並び替え <select value={stableSort} onChange={e=>setStableSort(e.target.value)}><option value="rank">ランク順</option><option value="name">名前順</option><option value="age">年齢順</option></select></label><button className="button outline stable-expand" disabled={state.stableCap>=MAX_STABLE_CAP} onClick={()=>{
+    {stableTab==='own'&&<div className="stable-tools"><label>並び替え <select value={stableSort} onChange={e=>setStableSort(e.target.value)}>{STABLE_SORTS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label><button className="button outline stable-expand" disabled={state.stableCap>=MAX_STABLE_CAP} onClick={()=>{
      const cost=expansionPrice(state.stableCap);const next=expandedCap(state.stableCap);
      if(state.points-ridingFees<cost){notify('厩舎拡張に必要な所持金（'+formatYen(cost)+'）が足りません。');return;}
      if(window.confirm(formatYen(cost)+'で、厩舎を'+state.stableCap+'頭から'+next+'頭に拡張しますか？')){commit({...state,stableCap:next,points:state.points-cost});notify('厩舎を'+next+'頭に拡張しました。');}

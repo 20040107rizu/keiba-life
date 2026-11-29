@@ -1301,3 +1301,9 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 /* 購入金額のボタン（+1,000など）は指で押しやすい高さ 44px */
 .stake-chips button,.ticket-dock .stake-chips button{min-height:44px;padding-inline:10px}
 
+
+/* v16.24 厩舎のカードに総合力（能力で並べたときはその能力） */
+.horse-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.horse-power{font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap}
+.horse-power b{color:var(--navy);font-weight:850;font-variant-numeric:tabular-nums}
+@media (max-width:380px){.horse-tags{gap:4px}.horse-power{font-size:10.5px}}

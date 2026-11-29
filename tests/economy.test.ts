@@ -1107,3 +1107,19 @@ test('impossible values from other players are capped, legit ones pass unchanged
  const m = plausibleMoney(5e12, [{ type: 0, numbers: [1], stake: 100, payout: 1e15 }]);
  assert.ok(m.prize <= 2e9);
 });
+
+test('stable sort: total power and each stat, highest first', async () => {
+ const { sortHorses, totalPower, powerLabel, isStableSort, STABLE_SORTS } = await import('../lib/stable-sort');
+ const base = initialGame().horses[0];
+ const a = { ...base, id: 'a', name: 'あ', values: [900, 500, 500, 500, 500, 500] };
+ const b = { ...base, id: 'b', name: 'い', values: [600, 700, 700, 700, 700, 700] };
+ const c = { ...base, id: 'c', name: 'う', values: [700, 400, 400, 400, 400, 1200] };
+ assert.deepEqual(sortHorses([a, b, c], 'total').map(h => h.id), ['b', 'c', 'a']);
+ assert.deepEqual(sortHorses([a, b, c], 'stat0').map(h => h.id), ['a', 'c', 'b']);
+ assert.deepEqual(sortHorses([a, b, c], 'stat5').map(h => h.id), ['c', 'b', 'a']);
+ assert.equal(totalPower(b), 4100);
+ assert.deepEqual(powerLabel(a, 'stat0'), { label: 'スピード', value: 900 });
+ assert.deepEqual(powerLabel(a, 'name'), { label: '総合', value: 3400 });
+ assert.equal(STABLE_SORTS.length, 10);
+ assert.ok(isStableSort('stat3') && !isStableSort('stat9') && !isStableSort(null));
+});
