@@ -1229,3 +1229,23 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 /* 開催のない時期のホーム写真（hero.webp は 3:1 で馬は右側）：縦長の枠でも先頭の馬の頭と騎手が入るよう右寄せ、ズームも右の馬を中心に */
 .rd-hero-pic{background-position:95% 45%;transform-origin:72% 50%;animation-name:rdpan-right}
 @keyframes rdpan-right{from{transform:scale(1)}to{transform:scale(1.08)}}
+
+/* 提供割合：1頭・1品ずつの排出率（v16.13） */
+.odds{margin-top:12px}
+.odds-title{font-size:15px;margin:0 0 8px}
+.odds-group{border:1px solid #cfe0c8;border-radius:10px;background:#fff;margin:0 0 8px;overflow:hidden}
+.odds-group summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 12px;background:#f1f6ee;cursor:pointer;list-style:none}
+.odds-group summary::-webkit-details-marker{display:none}
+.odds-group summary::after{content:'';width:8px;height:8px;border-right:2px solid #5b6a62;border-bottom:2px solid #5b6a62;transform:rotate(45deg);margin:-4px 2px 0 4px;transition:transform .2s}
+.odds-group[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.odds-group summary b{font-weight:900}
+.odds-group summary small{flex:1;min-width:0;color:#5b6a62;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.odds-group summary strong{font-size:16px;font-weight:900;color:#7a37c4}
+.odds-group ul{list-style:none;margin:0;padding:0 12px}
+.odds-group li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e6eee2;font-size:14px}
+.odds-group li:first-child{border-top:0}
+.odds-group li span{min-width:0;font-weight:800}
+.odds-group li small{display:block;font-size:11px;font-weight:700;color:#5b6a62}
+.odds-group li b{flex:none;font-variant-numeric:tabular-nums;font-weight:900}
+.odds-group li.off{color:#9aa59f}
+.odds-note{font-size:12px;margin:6px 0 0}

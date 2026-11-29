@@ -665,3 +665,46 @@ test('normal SSR gacha horses (新馬ガチャ and the other-SSR slot of pickups
  for (let i = 0; i < 2000; i++) { let first = true; check(drawPickup(1, 1 + (i % 40) * PICKUP_WEEKS, i % 3, () => { if (first) { first = false; return 0.025; } return Math.random(); })[0]); }
  assert.ok(lowered > 100 && five > 0, 'caps were applied with distinct SS values');
 });
+
+test('gacha details: per-horse / per-item drop rates sum to 100% for every gacha and match the draw code', async () => {
+ const { horseGachaOdds, pickupGachaOdds, breederGachaOdds, itemGachaOdds, fmtRate } = await import('../lib/gacha-odds');
+ const { pickupNames, gachaHorse, drawHorses } = await import('../lib/game');
+ const { drawPickup, drawItems, breederNames, PICKUP_WEEKS } = await import('../lib/gacha');
+ const sum = (o: { groups: { total: number; entries: { rate: number }[] }[] }) => {
+  o.groups.forEach(g => assert.ok(Math.abs(g.entries.reduce((a, e) => a + e.rate, 0) - g.total) < 1e-9));
+  return o.groups.reduce((a, g) => a + g.entries.reduce((b, e) => b + e.rate, 0), 0);
+ };
+ for (let period = 0; period < 8; period++) {
+  const time = period * PICKUP_WEEKS + 1, names = pickupNames(time);
+  const h = horseGachaOdds(time);
+  assert.ok(Math.abs(sum(h) - 1) < 1e-9);
+  assert.ok(names.every(n => !h.groups.some(g => g.entries.some(e => e.name === n))), 'pickup names are not in 新馬ガチャ');
+  for (let k = 0; k < 3; k++) {
+   const p = pickupGachaOdds(time, k);
+   assert.ok(Math.abs(sum(p) - 1) < 1e-9);
+   assert.equal(p.groups[0].entries[0].name, names[k]);
+   assert.equal(p.groups[0].total, names[k] === 'ディープインパクト' ? 0.01 : 0.02);
+   assert.equal(p.groups[1].entries.length, 9, 'other SSR = 12 SSR names minus the 3 pickups');
+  }
+ }
+ assert.ok(Math.abs(sum(breederGachaOdds([])) - 1) < 1e-9);
+ const owned = breederGachaOdds([breederNames.mare[0], breederNames.mare[1], 'ほかの馬']);
+ assert.ok(Math.abs(sum(owned) - 1) < 1e-9);
+ assert.equal(owned.groups[0].entries[0].rate, 0);
+ assert.ok(Math.abs(owned.groups[0].entries[2].rate - 0.5 / 8) < 1e-12);
+ assert.ok(Math.abs(sum(breederGachaOdds([...breederNames.mare, ...breederNames.sire])) - 1) < 1e-9, 'all owned: falls back to everyone');
+ assert.ok(Math.abs(sum(itemGachaOdds()) - 1) < 1e-9);
+ assert.equal(fmtRate(0.03 / 9), '0.33%'); assert.equal(fmtRate(0.75), '75%'); assert.equal(fmtRate(0.22 / 20), '1.1%');
+ // 実際に引いた割合と一致（新馬ガチャの1頭・ピックアップ馬・アイテム）
+ const time = 1, N = 60000;
+ const h = horseGachaOdds(time), count: Record<string, number> = {};
+ drawHorses(N, time).forEach(x => { count[x.name] = (count[x.name] ?? 0) + 1; });
+ // 10連保証が入らない N（N 頭を1回で引くと保証は最後の1頭だけ）
+ h.groups.forEach(g => g.entries.forEach(e => assert.ok(Math.abs((count[e.name] ?? 0) / N - e.rate) < 0.006, e.name)));
+ assert.equal(Object.keys(count).filter(n => !h.groups.some(g => g.entries.some(e => e.name === n))).length, 0);
+ const deepK = pickupNames(time).indexOf('ディープインパクト');
+ if (deepK >= 0) { const got = Array.from({ length: 200 }, () => drawPickup(10, time, deepK)).flat().filter(x => x.name === 'ディープインパクト').length / 2000; assert.ok(got < 0.025); }
+ const items = drawItems(N), it = itemGachaOdds();
+ it.groups.forEach(g => g.entries.forEach(e => assert.ok(Math.abs(items.filter(i => i.name === e.name).length / N - e.rate) < 0.008, e.name)));
+ void gachaHorse;
+});
