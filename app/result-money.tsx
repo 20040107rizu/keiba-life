@@ -2,6 +2,7 @@
 
 import { ordered, types, type Result } from '../lib/game';
 import { officialPayouts, ticketSummary } from '../lib/payouts';
+import { Yen } from './ui';
 
 const yen = (n: number) => n.toLocaleString('ja-JP') + '円';
 const comboText = (type: number, numbers: number[]) => (type === 2 ? '枠 ' : '') + numbers.join(ordered(type) ? '→' : '-');
@@ -14,18 +15,18 @@ export function ResultMoney({ result }: { result: Result }) {
     <section className="card result-money">
       <h2>あなたの馬券</h2>
       <div className="money-summary">
-        <div><small>賭け金合計</small><strong>{yen(mine.stake)}</strong></div>
-        <div><small>払戻合計</small><strong>{yen(mine.paid)}</strong></div>
-        <div className={mine.net > 0 ? 'plus' : mine.net < 0 ? 'minus' : ''}><small>収支</small><strong>{(mine.net > 0 ? '+' : '') + yen(mine.net)}</strong></div>
+        <div><small>賭け金合計</small><strong><Yen value={mine.stake}/></strong></div>
+        <div><small>払戻合計</small><strong><Yen value={mine.paid}/></strong></div>
+        <div className={mine.net > 0 ? 'plus' : mine.net < 0 ? 'minus' : ''}><small>収支</small><strong><Yen value={mine.net} sign/></strong></div>
       </div>
-      {result.prize > 0 && <p className="muted">厩舎賞金 <b>{yen(result.prize)}</b>（馬券とは別に入りました）</p>}
+      {result.prize > 0 && <p className="muted">厩舎賞金 <b><Yen value={result.prize}/></b>（馬券とは別に入りました）</p>}
       {mine.rows.length ? <table className="money-table">
         <thead><tr><th scope="col">券種・組み合わせ</th><th scope="col">賭け金</th><th scope="col">倍率</th><th scope="col">払戻</th></tr></thead>
         <tbody>{mine.rows.map((r, i) => <tr key={i} className={r.paid > 0 ? 'hit' : ''}>
           <th scope="row"><b>{types[r.ticket.type]}</b> {comboText(r.ticket.type, r.ticket.numbers)}</th>
-          <td>{yen(r.ticket.stake)}</td>
+          <td><Yen value={r.ticket.stake}/></td>
           <td>{r.rate ? r.rate.toFixed(1) + '倍' : '—'}</td>
-          <td>{r.paid > 0 ? <strong>{yen(r.paid)}</strong> : <span className="muted">不的中</span>}</td>
+          <td>{r.paid > 0 ? <strong><Yen value={r.paid}/></strong> : <span className="muted">不的中</span>}</td>
         </tr>)}</tbody>
       </table> : <p className="muted">このレースの馬券はありません（賭け金 0円）。</p>}
     </section>

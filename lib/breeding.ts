@@ -3,7 +3,7 @@ import { damNames, studNames as sireNames } from './roster';
 // 配合（ブリーディング）：種牡馬・繁殖牝馬・遺伝・インブリード・血統表
 // 種牡馬の名前などの設定はこのファイル上部にまとめています（すべて架空の馬名）。
 import { YEN_PER_POINT } from './economy';
-import { STAT_MAX, activeCount, rarity, week, year, type Game, type Horse, type Pedigree, type PedigreeNode, type Pregnancy } from './game';
+import { activeCount, softCeiling, rarity, week, year, type Game, type Horse, type Pedigree, type PedigreeNode, type Pregnancy } from './game';
 import { clamp, gaussian, seeded, type Random } from './random';
 
 // ───────── 設定 ─────────
@@ -195,7 +195,7 @@ export function makeFoal(game: Game, sire: Horse, dam: Horse, random: Random = M
     const w = 0.3 + random() * 0.4;
     const parent = w * genetic(sire, i) + (1 - w) * genetic(dam, i);
     const value = 0.85 * parent + 0.15 * 950 + gaussian(random) * 55 * ib.spread + ib.bonus;
-    return clamp(Math.round(value), 650, STAT_MAX);
+    return Math.max(650, Math.round(softCeiling(value)));
   });
   const values = potential.map(p => Math.round(p * (0.33 + random() * 0.05)));
   // 適性：両親の平均＋ブレ。インブリードで振れ幅が変わる
@@ -234,7 +234,7 @@ export function breed(game: Game, sire: Horse, dam: Horse, random: Random = Math
 /** 配合前の目安（どの能力が伸びそうか）。実際の値は種付けで決まる */
 export function previewFoal(sire: Horse, dam: Horse) {
   const ib = inbreeding(sire, dam);
-  const potential = Array.from({ length: 6 }, (_, i) => Math.round(0.85 * (genetic(sire, i) + genetic(dam, i)) / 2 + 0.15 * 950 + ib.bonus));
+  const potential = Array.from({ length: 6 }, (_, i) => Math.round(softCeiling(0.85 * (genetic(sire, i) + genetic(dam, i)) / 2 + 0.15 * 950 + ib.bonus)));
   const avg = potential.reduce((a, b) => a + b, 0) / 6;
   const apt = Array.from({ length: 6 }, (_, i) => Math.round((sire.apt[i] + dam.apt[i]) / 2));
   return { potential, apt, rank: rarity[avg >= 1040 ? 2 : avg >= 960 ? 1 : 0], range: Math.round(55 * ib.spread * 2), inbreeding: ib };

@@ -20,6 +20,27 @@ export const gachaPrice = (count: number) => count === 10 ? 27_000_000 : 3_000_0
 export const breederGachaPrice = (count: number) => count === 10 ? 45_000_000 : 5_000_000;
 /** アイテムガチャ（エサ・調教券）：1連 50万・10連 450万円 */
 export const itemGachaPrice = (count: number) => count === 10 ? 4_500_000 : 500_000;
+/**
+ * 金額を「兆・億・万」で区切った文字列の配列にする（端数も落とさない）。100万円未満はカンマ区切りのまま。
+ * 例：49,000,000 → ['4,900万円']、1,234,567,890 → ['12億', '3,456万', '7,890円']
+ */
+export function yenParts(value: number): string[] {
+  const v = Math.round(value), sign = v < 0 ? '-' : '';
+  let rest = Math.abs(v);
+  if (rest < 1_000_000) return [sign + rest.toLocaleString('ja-JP') + '円'];
+  const out: string[] = [];
+  for (const [unit, label] of [[1e12, '兆'], [1e8, '億'], [1e4, '万']] as const) {
+    const n = Math.floor(rest / unit);
+    rest -= n * unit;
+    if (n) out.push(n.toLocaleString('ja-JP') + label);
+  }
+  if (rest) out.push(rest.toLocaleString('ja-JP'));
+  out[out.length - 1] += '円';
+  out[0] = sign + out[0];
+  return out;
+}
+/** 端数を落とさない「億・万」表記（100万円未満はカンマ区切り） */
+export const formatYenJa = (value: number) => yenParts(value).join('');
 export const formatYen = (value: number, compact = false) => {
   if (!compact || Math.abs(value) < 10_000) return value.toLocaleString('ja-JP') + '円';
   const unit = Math.abs(value) >= 100_000_000 ? 100_000_000 : 10_000;

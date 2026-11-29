@@ -3,7 +3,10 @@ import { classes } from '../lib/races';
 import { HorsePortrait } from './horse-art';
 import type { Entry, Horse, Silks } from '../lib/game';
 import { statRank } from '../lib/stat-rank';
+import { yenParts } from '../lib/economy';
 
+/** 大きな金額も切らずに出す（億・万で区切り、狭いときは区切りで折り返す） */
+export function Yen({value,sign=false}:{value:number;sign?:boolean}){const parts=yenParts(value);if(sign&&value>0)parts[0]='+'+parts[0];return <span className="yen">{parts.map((p,i)=><span key={i}>{p}</span>)}</span>}
 export const amount=(n:number)=>n.toLocaleString('ja-JP');
 export const rail=['#fff','#182023','#d83739','#2254a1','#f0ce31','#218340','#e97825','#e880a3'];
 export const grade=(level:number)=>classes[level];
@@ -16,7 +19,7 @@ export function Silk({silk}:{silk:Silks}){
 }
 export function Grade({level}:{level:number}){return <span className={'grade '+(level===8?'gold':'')}>{grade(level)}</span>}
 export function Meter({value,max=100}:{value:number;max?:number}){
- return <span className="meter"><span style={{width:(value/max*100)+'%',background:max===100 && value>=60?'#bf443f':max===100 && value>=30?'#d99b27':undefined}}/></span>;
+ return <span className="meter"><span style={{width:Math.max(0,Math.min(100,value/max*100))+'%',background:max===100 && value>=60?'#bf443f':max===100 && value>=30?'#d99b27':undefined}}/></span>;
 }
 export function HorsePhoto({horse,detail=false}:{horse:Horse;detail?:boolean}){return <HorsePortrait horse={horse} detail={detail} className="horse-photo"/>}
 

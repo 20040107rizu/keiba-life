@@ -2,14 +2,25 @@
 
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { aptitudes, forms, formatTime, prizeFor, stats, styles, type Entry, type Game, type Horse, type Result } from '../lib/game';
+import { aptitudes, entryConditions, forms, formatTime, prizeFor, registrationFee, stats, styles, type Entry, type Game, type Horse, type Result } from '../lib/game';
 import { formatYen } from '../lib/economy';
 import { jockeyName, jockeyOf } from '../lib/jockeys';
 import type { Race } from '../lib/races';
-import { Grade, RankBadge, StatRank } from './ui';
+import { Grade, RankBadge, StatRank, Yen } from './ui';
 
 export function PrizeList({ race }: { race: Race }) {
- return <details className="prize-list"><summary>このレースの賞金</summary><dl>{[0,1,2,3,4].map(i => <div key={i}><dt>{i+1}着</dt><dd>{formatYen(prizeFor(race,i))}</dd></div>)}</dl></details>;
+ return <details className="prize-list"><summary>このレースの賞金</summary><dl>{[0,1,2,3,4].map(i => <div key={i}><dt>{i+1}着</dt><dd><Yen value={prizeFor(race,i)}/></dd></div>)}</dl></details>;
+}
+
+/** 出走登録：そのレースの出走条件と着順ごとの賞金（1〜5着）。開いたまま見せる */
+export function EntryInfo({ race }: { race: Race }) {
+ return <section className="entry-info" aria-label="出走条件と賞金">
+  <h3>出走条件</h3>
+  <dl className="entry-rules">{entryConditions(race).map(c => <div key={c.label}><dt>{c.label}</dt><dd>{c.value}</dd></div>)}</dl>
+  <h3>賞金</h3>
+  <ol className="entry-prizes">{[0,1,2,3,4].map(i => <li key={i} className={i===0?'first':''}><small>{i+1}着</small><b><Yen value={prizeFor(race,i)}/></b></li>)}</ol>
+  <p className="muted">6着以下は賞金なし · 登録料 {registrationFee(race)?<Yen value={registrationFee(race)}/>:'無料'}</p>
+ </section>;
 }
 
 export function Sheet({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {

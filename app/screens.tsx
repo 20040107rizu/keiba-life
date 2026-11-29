@@ -2,7 +2,7 @@
 // 追加画面：配合・血統表・リーグ（友だち対戦）・ランキング
 import { useState } from 'react';
 import { BarChart3, Dna, RefreshCw, Ticket as TicketIcon, Trophy, Users } from 'lucide-react';
-import { horseName, rarity, aptitudes, ordered, stats, styles, types, week, year, type Game, type Horse, type PedigreeNode } from '../lib/game';
+import { STAT_GAUGE, horseName, rarity, aptitudes, ordered, stats, styles, types, week, year, type Game, type Horse, type PedigreeNode } from '../lib/game';
 import { BREEDING_SEASON, GESTATION_WEEKS, NURSERY_WEEKS, breed, breedingBlock, broodmares, inbreeding, inSeason, isPregnant, ownStallions, pedigreeOf, previewFoal, studFee, studs } from '../lib/breeding';
 import { rankRows, rankingKinds, summarize, type Player } from '../lib/ranking';
 import { leagueProgress } from '../lib/league';
@@ -44,7 +44,7 @@ export function BreedPanel({game,reserved,commit,notify}:{game:Game;reserved:num
    <div className="pair"><div><small>父</small><strong>{sire.name}</strong><span className="chip">{styles[sire.style]}</span></div><span className="pair-x">×</span><div><small>母</small><strong>{dam.name}</strong><span className="chip">{styles[dam.style]}</span></div></div>
    <p className="muted">母父 {pedigreeOf(dam).sire.name}</p>
    <h3>成長限界の目安</h3>
-   {stats.map((s,i)=><div className="stat" key={s}><b>{s}</b><Meter value={preview.potential[i]} max={1200}/><strong><StatRank value={preview.potential[i]} small/><span>{preview.potential[i]}</span></strong></div>)}
+   {stats.map((s,i)=><div className="stat" key={s}><b>{s}</b><Meter value={preview.potential[i]} max={STAT_GAUGE}/><strong><StatRank value={preview.potential[i]} small/><span>{preview.potential[i]}</span></strong></div>)}
    <p className="muted">実際は ±{Math.round(preview.range/2)} 程度ぶれます。</p>
    <div className="apt">{aptitudes.map((a,i)=><div key={a}>{a}<b>{letter(preview.apt[i])}</b></div>)}</div>
    <div className={'cross-box '+(ib.blood>=0.3?'risk':ib.blood>0.2?'warn':ib.blood>0?'good':'')}>

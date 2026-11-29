@@ -3,7 +3,7 @@ import { DEFAULT_STABLE_CAP, MAX_STABLE_CAP, YEN_PER_POINT, formatYen } from './
 // lib/storage.ts
 // セーブ処理：バージョン付きで保存し、古いデータは順番に移行する。
 // 保存先は GameStorage の実装を差し替えるだけで変えられる（将来は Supabase 版を作って setGameStorage）。
-import { itemOf } from './gacha';
+import { OLD_DEEP_POTENTIAL, SPECIAL_PICKUPS, itemOf } from './gacha';
 import { HORSE_AGE_WEEKS, initialGame, makeMarket, premiumMenus, strength, trainingKinds, type TrainingLog, type Card, type Entry, type Game, type Horse, type HorseAppearance, type PedigreeNode, type Pregnancy, type Result } from './game';
 import { races } from './races';
 
@@ -121,12 +121,16 @@ function sanitizeAppearance(raw: unknown): HorseAppearance | undefined {
   return Object.keys(appearance).length ? appearance : undefined;
 }
 
+/** 壊れたセーブ対策の目安（ゲームの上限ではない） */
+const STAT_SANITY = 9999;
 function sanitizeHorse(raw: unknown, index: number): Horse | null {
   if (!isObject(raw)) return null;
   const rarityValue = num(raw.rarity, 0);
-  const values = nums(raw.values, 6, 500).map(v => Math.max(0, Math.min(1200, Math.round(v))));
+  const values = nums(raw.values, 6, 500).map(v => Math.max(0, Math.min(STAT_SANITY, Math.round(v))));
   const ceiling = [900, 1000, 1100][rarityValue] ?? 900;
-  const potential = list(raw.potential).length === 6 ? nums(raw.potential, 6, ceiling) : values.map(v => Math.min(1200, Math.max(v + 150, ceiling)));
+  const stored = list(raw.potential).length === 6 ? nums(raw.potential, 6, ceiling).map(v => Math.min(STAT_SANITY, v)) : values.map(v => Math.max(v + 150, ceiling));
+  // 上限1200のころのディープ（決まった成長限界のまま）は今の成長限界へ
+  const potential = raw.name === 'ディープインパクト' && stored.every((v, i) => v === OLD_DEEP_POTENTIAL[i]) ? [...SPECIAL_PICKUPS['ディープインパクト'].potential] : stored;
   const appearance = sanitizeAppearance(raw.appearance);
   return {
     ...(appearance ? { appearance } : {}),

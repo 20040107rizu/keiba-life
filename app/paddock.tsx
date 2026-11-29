@@ -13,7 +13,7 @@ const PLATE = { w: 960, h: 720, ground: 0.712, height: 0.36, focus: 0.58 };
 const darkText = [1, 5, 7, 8];
 
 type Sheet = { walk: HTMLImageElement; cloth: HTMLImageElement };
-const sheets = new Map<number, Promise<Sheet>>();
+const sheets = new Map<string, Promise<Sheet>>();
 let platePic: Promise<HTMLImageElement> | undefined;
 const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const img = new Image();
@@ -22,9 +22,10 @@ const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) =>
   img.onerror = reject;
   img.src = src;
 });
-const sheetFor = (coat: number) => {
-  let p = sheets.get(coat);
-  if (!p) { p = Promise.all([load(BASE + 'walk-' + coat + '.webp'), load(BASE + 'cloth-' + coat + '.webp')]).then(([walk, cloth]) => ({ walk, cloth })); sheets.set(coat, p); }
+/** 歩く写真は look.photo（芦毛の濃さ 4d/4w・尾花栗毛 3f も）、ゼッケンの形は毛色（同じ構図） */
+const sheetFor = (photo: string, coat: number) => {
+  let p = sheets.get(photo);
+  if (!p) { p = Promise.all([load(BASE + 'walk-' + photo + '.webp'), load(BASE + 'cloth-' + coat + '.webp')]).then(([walk, cloth]) => ({ walk, cloth })); sheets.set(photo, p); }
   return p;
 };
 
@@ -49,7 +50,7 @@ export function PaddockHero({ entries, title, winOdds, pop, name, motion }: {
   const [ready, setReady] = useState(false);
   const play = motion && !reduced;
   const favourite = entries.reduce((best, e) => ((pop.get(e.number) ?? 99) < (pop.get(best.number) ?? 99) ? e : best), entries[0]);
-  const coatKey = entries.map(e => appearanceOf(e.horse).coatIndex).join(',');
+  const coatKey = entries.map(e => appearanceOf(e.horse).photo).join(',');
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -77,11 +78,13 @@ export function PaddockHero({ entries, title, winOdds, pop, name, motion }: {
     if (!ctx) return;
     let alive = true;
     let raf = 0;
-    const coats = entries.map(e => appearanceOf(e.horse).coatIndex);
+    const looks = entries.map(e => appearanceOf(e.horse));
+    const coats = looks.map(l => l.coatIndex);
+    const photos = looks.map(l => l.photo);
     const tint = document.createElement('canvas');
     const tctx = tint.getContext('2d')!;
     let plate: HTMLImageElement | undefined;
-    const loaded = new Map<number, Sheet>();
+    const loaded = new Map<string, Sheet>();
     let size = { w: 0, h: 0, dpr: 1 };
     const resize = () => {
       const r = holder.getBoundingClientRect();
@@ -103,7 +106,7 @@ export function PaddockHero({ entries, title, winOdds, pop, name, motion }: {
     };
     const horse = (e: Entry, coat: number, x: number, frame: number, L: ReturnType<typeof layout>) => {
       const meta = walkSheets[coat];
-      const sheet = loaded.get(coat);
+      const sheet = loaded.get(photos[entries.indexOf(e)] ?? String(coat));
       if (!meta || !sheet) return;
       const k = (L.height * bodyScale(e)) / meta.h;
       const w = meta.w * k, h = meta.h * k;
@@ -182,7 +185,7 @@ export function PaddockHero({ entries, title, winOdds, pop, name, motion }: {
       raf = requestAnimationFrame(loop);
     };
     platePic ??= load(BASE + 'plate.webp');
-    void Promise.all([platePic, ...[...new Set(coats)].map(c => sheetFor(c).then(s => loaded.set(c, s)))]).then(([p]) => {
+    void Promise.all([platePic, ...[...new Set(photos)].map(ph => sheetFor(ph, coats[photos.indexOf(ph)]).then(s => loaded.set(ph, s)))]).then(([p]) => {
       if (!alive) return;
       plate = p as HTMLImageElement;
       setReady(true);

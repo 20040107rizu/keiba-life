@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, Bandage, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
-import { HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
+import { STAT_GAUGE, classCondition, prizeFor, HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { breederGachaPrice, expandedCap, expansionPrice, formatYen, gachaPrice, itemGachaPrice, MAX_STABLE_CAP } from '../lib/economy';
 import { ITEMS, buyFeed, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
 import { saleQuote, sellHorse, sellHorses } from '../lib/horse-sale';
@@ -11,14 +11,14 @@ import { BulkCare } from './bulk-care';
 import { FeedShop } from './feed-shop';
 import { ResultMoney } from './result-money';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
-import { HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
+import { EntryInfo, HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
 import { registrationPreview } from '../lib/registration-preview';
 import { races, type Race } from '../lib/races';
 import { gameStorage, setGameStorage } from '../lib/storage';
 import { ageLabel, retiredLabel } from '../lib/breeding';
 import { applyPrizes, leagueProgress, withFriends, type SharedResult, type StableSnapshot } from '../lib/league';
 import { claimPrizes, createSyncedStorage, currentProfile, fetchFeed, fetchStables, issueTransferCode, loadLeague, onlineConfigured, postResult, publishNow, publishStable, restoreTransfer, savedTransferCode, signIn, type OnlineState, type Profile } from '../lib/online';
-import { Grade, OwnBand, StatRank, RankBadge, HorsePhoto, Meter, Silk, amount, grade, marker, runnerName } from './ui';
+import { Yen, Grade, OwnBand, StatRank, RankBadge, HorsePhoto, Meter, Silk, amount, grade, marker, runnerName } from './ui';
 import dynamic from 'next/dynamic';
 import { prepareRaceAudio, type RaceAudioMode } from './race-voice-unlock';
 import { ModelCredits } from './race-credits';
@@ -571,6 +571,7 @@ export default function Page(){
    {mine&&<OwnBand entry={mine} name={horseName(state,mine.horse.id,mine.horse.name)} jockey={jockeyOf(saved?.jockeyId).name}/>}
    <div className="schedule-title"><div><small>第{r.week}週{today?' ・ 開催中':''}</small><h3>{r.title}</h3></div><Grade level={r.level}/></div>
    <p className="race-meta"><MapPin size={15}/>{r.venue} <span>·</span> {r.surface}{r.distance}m {r.age?' · '+r.age+'歳限定':''}</p>
+   <p className="race-cond">出走条件：{classCondition(r)} · 1着 <Yen value={prizeFor(r,0)}/></p>
    <PrizeList race={r}/>
    <div className="actions"><button className="button outline" data-coach={today&&r===currentRace?'register':undefined} disabled={!!saved?.tickets.length||!candidates.length} onClick={()=>{setRegistration({race:r,horseId:saved?.registered??candidates[0]?.id??'',jockeyId:saved?.jockeyId??'apprentice'});if(coach===5)setCoach(7);}}>{saved?.registered?'出走登録を変更':'出走登録'}</button>
    {saved?.registered&&!saved.tickets.length&&<button className="text-button" onClick={()=>register(r,'')}>登録解除</button>}</div>
@@ -686,7 +687,7 @@ export default function Page(){
     <p className="muted">シーズン{year(state.time)}（{year(state.time)}年目） · 馬は2シーズンで1歳{!isFoal(horse)&&horse.ageDue?' · 次の加齢はあと'+Math.max(0,horse.ageDue-state.time)+'週':''}</p>
     <div className="actions"><button className="button outline" onClick={()=>setRename(horse.name)}><Pencil size={16}/>名前を変更</button><button className="button outline" onClick={()=>setHistoryHorse(horse)}><Trophy size={16}/>出走履歴・結果</button></div>
     {isFoal(horse)&&<section className="card"><h2><Sparkles size={19}/> 育成牧場で成長中</h2><p>デビューまであと <strong>{Math.max(0,(horse.foalUntil??0)-state.time)}週</strong>（{'第'+year(horse.foalUntil??0)+'年 第'+week(horse.foalUntil??0)+'週'}に入厩）。育成中は疲労・ケガなしで少しずつ能力が伸びます。</p></section>}
-    <section className="card"><h2><Activity size={19}/> 能力値</h2><div className="stat stat-head" aria-hidden="true"><span/><span/><span>今</span><span>成長予想</span></div>{stats.map((s,i)=><div className="stat ranked" key={s}><b>{s}</b><Meter value={horse.values[i]} max={1200}/><strong><StatRank value={horse.values[i]}/><span>{horse.values[i]}</span></strong><small className="stat-goal" title={'成長予想 '+horse.potential[i]}><StatRank value={horse.potential[i]} small/>{horse.potential[i]}</small></div>)}</section>
+    <section className="card"><h2><Activity size={19}/> 能力値</h2><div className="stat stat-head" aria-hidden="true"><span/><span/><span>今</span><span>成長予想</span></div>{stats.map((s,i)=><div className="stat ranked" key={s}><b>{s}</b><Meter value={horse.values[i]} max={STAT_GAUGE}/><strong><StatRank value={horse.values[i]}/><span>{horse.values[i]}</span></strong><small className="stat-goal" title={'成長予想 '+horse.potential[i]}><StatRank value={horse.potential[i]} small/>{horse.potential[i]}</small></div>)}</section>
     <section className="card"><h2>適性</h2><div className="apt">{aptitudes.map((a,i)=><div key={a}>{a}<b>{'GFEDCBAS'[horse.apt[i]]}</b></div>)}</div></section>
     <section className="card"><h2>脚質とコンディション</h2><div className="apt"><div>脚質<b>{styles[horse.style]}</b></div><div>調子<b>{forms[horse.form]}</b></div><div>疲労<b>{horse.fatigue}%</b></div><div>ケガ<b>{horse.injury?'残り'+horse.injury+'週':horse.recovery?'ケガ明け':'異常なし'}</b></div></div></section>
     <div className="actions"><button className="button outline" onClick={()=>go('pedigree')}><GitBranch size={18}/>血統表</button><button className="button primary" disabled={horse.retired||isFoal(horse)} data-coach="train" onClick={()=>{go('training');if(coach===2)setCoach(3);}}><Zap size={18}/>トレーニング</button>{!horse.retired&&!isFoal(horse)&&<button className="button outline" disabled={Object.values(state.cards).some(c=>c.registered===horse.id&&c.tickets.length)} onClick={()=>{if(window.confirm(horse.name+'を引退させますか？'+(horse.sex==='牝'?'（繁殖牝馬になります）':horse.sex==='牡'?'（種牡馬になります）':''))){const cards=Object.fromEntries(Object.entries(state.cards).filter(([,c])=>c.registered!==horse.id));commit({...state,cards,horses:state.horses.map(h=>h.id===horse.id?{...h,retired:true}:h)});}}}>引退する</button>}{!horse.retired&&<button className="button outline" onClick={()=>setSale(horse)}>売却する</button>}</div>
@@ -810,6 +811,7 @@ export default function Page(){
     <p role="status" className="danger">{nameProblem(rename,horse,state)}</p><button className="button primary" disabled={!!nameProblem(rename,horse,state)}>保存する</button></form>
   </Sheet>}
   {registration&&<Sheet title={registration.race.title+'の出走登録'} close={()=>setRegistration(undefined)}>
+   <EntryInfo race={registration.race}/>
    <h3>出走馬</h3><div className="choice-grid">{state.horses.filter(h=>eligible(h,registration.race)).map(h=><button key={h.id} className="button outline" aria-pressed={h.id===registration.horseId} onClick={()=>setRegistration({...registration,horseId:h.id})}>{h.name} <RankBadge horse={h}/></button>)}</div>
    <section className="registration-forecast" aria-label="登録前の予想" aria-live="polite">
     <dl><div><dt>予想勝率</dt><dd>{forecast?forecast.winPct.toFixed(1)+'%':'—'}</dd></div>

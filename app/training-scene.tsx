@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { formatYen } from '../lib/economy';
-import { stats, type Game, type Horse, type TrainingKind, type TrainingLog } from '../lib/game';
+import { STAT_GAUGE, stats, type Game, type Horse, type TrainingKind, type TrainingLog } from '../lib/game';
 import { seeded } from '../lib/random';
 import { appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
 import { HorsePhoto, RankBadge, StatRank } from './ui';
@@ -138,9 +138,9 @@ function StatRows({ log, horse, delay = 0 }: { log: TrainingLog; horse?: Horse; 
       return <div key={name} className={'tr-stat' + (statTier(to) > statTier(from) ? ' rank-up' : '') + (d >= big ? ' big' : '') + (d > 0 ? ' up' : d < 0 ? ' down' : '')} style={{ '--wait': wait + 'ms' } as React.CSSProperties}>
         <b>{name}</b>
         <span className="tr-bar">
-          <i className="base" style={{ width: (from / 12) + '%' }} />
-          <i className="gain" style={{ left: (from / 12) + '%', width: grown && d > 0 ? 'max(7px, ' + (d / 12) + '%)' : '0px', transitionDelay: wait + 'ms' }} />
-          {horse?.potential[i] ? <em style={{ left: Math.min(100, horse.potential[i] / 12) + '%' }} /> : null}
+          <i className="base" style={{ width: Math.min(100, from / STAT_GAUGE * 100) + '%' }} />
+          <i className="gain" style={{ left: Math.min(100, from / STAT_GAUGE * 100) + '%', width: grown && d > 0 ? 'max(7px, ' + Math.min(100 - from / STAT_GAUGE * 100, d / STAT_GAUGE * 100) + '%)' : '0px', transitionDelay: wait + 'ms' }} />
+          {horse?.potential[i] ? <em style={{ left: Math.min(100, horse.potential[i] / STAT_GAUGE * 100) + '%' }} /> : null}
         </span>
         <StatRank value={to} small />
         <strong><CountUp from={from} to={to} delay={wait} /></strong>

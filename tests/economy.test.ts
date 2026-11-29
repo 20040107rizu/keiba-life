@@ -541,7 +541,7 @@ test('ディープインパクト is 別格 in its pickup (fixed stats, 1%), and
  const k = pickupNames(t).indexOf('ディープインパクト');
  const deep = pickupFor(t).horses[k];
  assert.deepEqual(deep.values, [820, 780, 740, 880, 760, 760]);
- assert.deepEqual(deep.potential, [1200, 1180, 1160, 1200, 1170, 1160]);
+ assert.deepEqual(deep.potential, [1250, 1230, 1210, 1250, 1220, 1210]);
  assert.equal(deep.apt[4] > deep.apt[5], true, '芝向き');
  assert.ok(deep.apt[2] >= 6 && deep.apt[3] >= 6, '中・長距離');
  assert.ok(deep.style >= 2, '差し・追込');
@@ -810,4 +810,92 @@ test('real horses: photo-checked markings, grey shade and flaxen mane are derive
  const counts = realLookNames().map(n => realLook(n)!);
  assert.ok(counts.filter(r => r.face !== undefined).length >= 41);
  assert.ok(counts.filter(r => r.legs).length >= 61);
+});
+
+test('big money is shown in full: 億・万 grouping keeps every digit', async () => {
+ const { yenParts, formatYenJa } = await import('../lib/economy');
+ assert.deepEqual(yenParts(10_000_000), ['1,000万円']);
+ assert.deepEqual(yenParts(49_000_000), ['4,900万円']);
+ assert.deepEqual(yenParts(-39_000_000), ['-3,900万円']);
+ assert.deepEqual(yenParts(1_234_567_890), ['12億', '3,456万', '7,890円']);
+ assert.deepEqual(yenParts(1_000_000_000), ['10億円']);
+ assert.deepEqual(yenParts(12_300_000_000), ['123億円']);
+ assert.deepEqual(yenParts(1_500_000_000_000), ['1兆', '5,000億円']);
+ assert.deepEqual(yenParts(999_999), ['999,999円']);
+ assert.deepEqual(yenParts(0), ['0円']);
+ assert.equal(formatYenJa(1_000_000_100), '10億100円');
+ // 端数も落とさない：区切りを数字に戻すと元の値
+ const back = (s: string) => { let n = 0; for (const m of s.replace(/円|,/g, '').matchAll(/(\d+)(兆|億|万)?/g)) n += Number(m[1]) * (m[2] === '兆' ? 1e12 : m[2] === '億' ? 1e8 : m[2] === '万' ? 1e4 : 1); return n; };
+ for (const v of [1_000_000, 10_203_040, 987_654_321, 1_000_000_001, 45_678_900_000]) assert.equal(back(formatYenJa(v)), v);
+});
+
+test('race entry shows its conditions (same rules as eligible) and prize money', async () => {
+ const { entryConditions, classCondition, eligible, prizeFor, makeHorse } = await import('../lib/game');
+ const { races } = await import('../lib/races');
+ for (const r of races) {
+  const c = entryConditions(r);
+  assert.deepEqual(c.map(x => x.label), ['格', 'クラス', '年齢・性別', 'コース', '状態']);
+  assert.ok(c[3].value.includes(r.surface + r.distance + 'm'));
+  assert.ok(prizeFor(r, 0) > prizeFor(r, 1) && prizeFor(r, 4) > 0 && prizeFor(r, 5) === 0);
+ }
+ const derby = races.find(r => r.title === '日本ダービー')!;
+ assert.match(classCondition(derby), /1勝以上/);
+ assert.match(entryConditions(derby)[2].value, /3歳限定/);
+ const open = races.find(r => r.level === 6)!;
+ assert.match(classCondition(open), /G3以上/);
+ // 説明どおりに出られる：G3 の条件に G1 クラスの馬は入り、2勝クラスの馬は入らない
+ const h = { ...makeHorse('x', 'x', 1, 600, () => 0.5), age: 4 };
+ assert.equal(eligible({ ...h, level: 8 }, open), true);
+ assert.equal(eligible({ ...h, level: 3 }, open), false);
+});
+
+test('no fixed 1200 stat cap: ceilings and stats can pass 1200 with diminishing returns; Deep stays 別格', async () => {
+ const { softCeiling, gachaHorse, initialGame, advance } = await import('../lib/game');
+ const { pickupFor, SPECIAL_PICKUPS, PICKUP_WEEKS } = await import('../lib/gacha');
+ const { makeFoal } = await import('../lib/breeding');
+ // 逓減：1150 まではそのまま、超えた分は縮むが上限はない
+ assert.equal(softCeiling(1100), 1100);
+ for (const raw of [1200, 1300, 1500, 3000]) assert.ok(softCeiling(raw) < raw && softCeiling(raw) > softCeiling(raw - 50));
+ assert.ok(softCeiling(1e5) > 1500, 'unbounded');
+ const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+ const ssr = Array.from({ length: 600 }, () => gachaHorse(2));
+ assert.ok(ssr.some(h => h.potential.some(p => p > 1200)), 'some SSR ceilings pass 1200');
+ const deep = sum(SPECIAL_PICKUPS['ディープインパクト'].potential);
+ const pickups = Array.from({ length: 40 }, (_, k) => pickupFor(1 + k * PICKUP_WEEKS).horses).flat().filter(h => h.name !== 'ディープインパクト');
+ assert.ok(pickups.every(h => sum(h.potential) < deep), 'pickups below Deep');
+ assert.ok(ssr.every(h => sum(h.potential) < deep), 'normal SSR below Deep');
+ assert.ok(sum(pickups.map(h => sum(h.potential))) / pickups.length > sum(ssr.map(h => sum(h.potential))) / ssr.length, 'pickup > normal SSR');
+ // 何シーズン鍛えても爆発しない（限界を超えるのは数%まで）
+ let g: any = { ...initialGame(), points: 1e12, horses: [{ ...ssr[0], id: 'a' }] };
+ for (let w = 0; w < 52 * 6; w++) g = advance(g, 1, 'a', () => 0.5);
+ const a = g.horses.find((h: any) => h.id === 'a');
+ a.values.forEach((v: number, i: number) => assert.ok(v <= a.potential[i] * 1.08, 'value ' + v + ' vs ceiling ' + a.potential[i]));
+ // 配合を何代重ねても成長限界は 1300 前後に収まる
+ let sire = { ...pickups[0], sex: '牡', values: [...pickups[0].potential] } as any, dam = { ...pickups[1], sex: '牝', values: [...pickups[1].potential] } as any;
+ let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+ for (let gen = 0; gen < 30; gen++) {
+  const foals = Array.from({ length: 30 }, () => makeFoal(initialGame(), sire, dam, rnd)).sort((x, y) => sum(y.potential) - sum(x.potential));
+  sire = { ...foals[0], id: 's' + gen, sex: '牡', values: [...foals[0].potential], pedigree: undefined }; dam = { ...foals[1], id: 'd' + gen, sex: '牝', values: [...foals[1].potential], pedigree: undefined };
+ }
+ assert.ok(Math.max(...sire.potential, ...dam.potential) < 1320, 'breeding stays bounded in practice: ' + sire.potential);
+});
+
+test('saves: stats over 1200 survive a reload; the old capped Deep ceiling is upgraded', async () => {
+ const { initialGame } = await import('../lib/game');
+ const { SPECIAL_PICKUPS, OLD_DEEP_POTENTIAL } = await import('../lib/gacha');
+ const base = initialGame();
+ const big = { ...base.horses[0], id: 'big', values: [1260, 1210, 1180, 1250, 1100, 1190], potential: [1270, 1230, 1200, 1260, 1150, 1200] };
+ const deep = { ...base.horses[1], id: 'deep', name: 'ディープインパクト', potential: [...OLD_DEEP_POTENTIAL] };
+ const loaded = migrate(JSON.parse(serialize({ ...base, horses: [big, deep] })));
+ assert.deepEqual(loaded.horses.find(h => h.id === 'big')!.values, big.values);
+ assert.deepEqual(loaded.horses.find(h => h.id === 'big')!.potential, big.potential);
+ assert.deepEqual(loaded.horses.find(h => h.id === 'deep')!.potential, SPECIAL_PICKUPS['ディープインパクト'].potential);
+});
+
+test('art variants exist: paddock grey shades and flaxen, flaxen race/gait photos, gait leg lines for 8 frames', async () => {
+ const fs = await import('node:fs');
+ for (const v of ['portrait', 'charge', 'side', 'side2', 'front', 'rear', 'gait']) assert.ok(fs.existsSync('public/horses/' + v + '-3f.webp'), v);
+ for (const s of ['4d', '4w', '3f']) assert.ok(fs.existsSync('public/paddock/v2/walk-' + s + '.webp'), s);
+ const src = fs.readFileSync('app/race-gait-regions.ts', 'utf8');
+ assert.equal((src.match(/^ \[\[/gm) ?? []).length, 8);
 });

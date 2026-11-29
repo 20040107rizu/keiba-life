@@ -3,7 +3,7 @@ import { BOARDING_FEE, DEFAULT_STABLE_CAP, formatYen, LOAN_AMOUNT, LOAN_REPAY_RA
 import { automaticJockey, jockeyOf } from './jockeys';
 // lib/game.ts
 // ゲームロジック本体（UIから使う関数・型はすべてここから export）
-import { races, type Race } from './races';
+import { classes, races, type Race } from './races';
 import { clamp, seeded, shuffle, type Random } from './random';
 import { simulateRace, strength, type RaceSnapshot } from './race-engine';
 import { combo, frameOf, makeOdds, winningCombos } from './odds';
@@ -18,7 +18,14 @@ export const styles = ['逃げ', '先行', '差し', '追込'];
 export const forms = ['絶不調', '不調', '普通', '好調', '絶好調'];
 export const rarity = ['R', 'SR', 'SSR'];
 export const growthTypes = ['早熟', '普通', '晩成'];
-export const STAT_MAX = 1200;
+/**
+ * 能力値・成長限界に上限はない（v16.19 で 1200 の上限をなくした）。
+ * かわりに成長限界は 1150 を超えると伸びにくくなる（softCeiling）。STAT_GAUGE はメーターが満タンになる目安
+ */
+export const STAT_SOFT = 1150;
+export const STAT_GAUGE = 1300;
+/** 成長限界の逓減：1150 までそのまま、超えた分は対数で縮める（上限なし。生の 1280→約1219、1400→約1243） */
+export const softCeiling = (raw: number) => raw <= STAT_SOFT ? raw : STAT_SOFT + 60 * Math.log(1 + (raw - STAT_SOFT) / 60);
 export const HORSE_AGE_WEEKS = 104;
 export const RETIRE_AGE = 11;
 
@@ -148,7 +155,7 @@ export function makeAptitude(random: Random): number[] {
 export function makeHorse(id: string, name: string, quality: number, base: number, random: Random = Math.random, ceilingBonus = 0): Horse {
   const values = Array.from({ length: 6 }, () => base + Math.floor(random() * 150));
   const ceiling = ([900, 1000, 1100][quality] ?? 900) + ceilingBonus;
-  const potential = values.map(v => Math.min(STAT_MAX, Math.max(v + 120, Math.round(ceiling + (random() - 0.5) * 200))));
+  const potential = values.map(v => Math.max(v + 120, Math.round(softCeiling(ceiling + (random() - 0.5) * 200))));
   const g = random();
   return {
     id, name, age: 3, sex: random() < 0.5 ? '牡' : '牝', values, potential, growth: g < 0.3 ? 0 : g < 0.75 ? 1 : 2,
@@ -294,6 +301,27 @@ export function eligible(horse: Horse, race: Race) {
   return race.level <= 1 ? horse.level === race.level : horse.level === race.level || (horse.level >= 5 && race.level >= 5 && race.level <= horse.level);
 }
 
+const BAND_LABEL = ['短距離', 'マイル', '中距離', '長距離'];
+/** 出走条件のクラスの説明（eligible と同じ決まり） */
+export function classCondition(race: Race): string {
+  if (race.level === 8 && race.age === 3) return '1勝以上した馬（クラスは問わない）';
+  if (race.level === 0) return '新馬（まだレースに出ていない馬）';
+  if (race.level === 1) return '未勝利の馬';
+  if (race.level >= 5 && race.level < 8) return classes[race.level] + '以上のクラスの馬';
+  return classes[race.level] + 'の馬';
+}
+/** 出走登録の画面に出す出走条件（ゲームの決まりそのもの。セーブには入れない） */
+export function entryConditions(race: Race): { label: string; value: string }[] {
+  const band = race.distance <= 1400 ? 0 : race.distance <= 1800 ? 1 : race.distance <= 2400 ? 2 : 3;
+  return [
+    { label: '格', value: classes[race.level] },
+    { label: 'クラス', value: classCondition(race) },
+    { label: '年齢・性別', value: (race.age ? race.age + '歳限定' : '3歳以上') + '・牡牝とも' },
+    { label: 'コース', value: race.venue + ' ' + race.surface + race.distance + 'm（' + BAND_LABEL[band] + '）' + (race.course ? '・' + race.course + '回り' : '') },
+    { label: '状態', value: 'ケガ・休養中、疲労90%以上の馬は出られません' },
+  ];
+}
+
 // ───────── 成長・衰え・ケガ ─────────
 const PEAK: [number, number][] = [[3, 4], [4, 5], [5, 6]];
 /** 能力ごとの衰えやすさ（スピード・瞬発力は早く、賢さはほとんど衰えない） */
@@ -309,7 +337,10 @@ export function growthRate(h: Horse): number {
 /** 限界の8割を超えると伸びが鈍る */
 const headroom = (value: number, potential: number) => {
   const ratio = value / Math.max(1, potential);
-  return ratio < 0.8 ? 1 : clamp((1 - ratio) / 0.2, 0.05, 1);
+  if (ratio < 0.8) return 1;
+  if (ratio < 1) return clamp((1 - ratio) / 0.2, 0.05, 1);
+  // 限界を超えた分はさらに鈍る（上限はないが、超えるほど伸びない）
+  return 0.05 * Math.exp(-(ratio - 1) / 0.03);
 };
 /** ケガのしやすさ：疲労35%を超えると急増、高齢でも増える */
 export const injuryFactor = (fatigue: number, age: number) =>
@@ -337,7 +368,7 @@ const NURSERY_RATE = 0.08;
 function nurseryWeek(h: Horse, random: Random): Horse {
   const values = h.values.map((v, i) => {
     const target = h.potential[i] * NURSERY_TARGET;
-    return clamp(Math.floor(v + Math.max(0, target - v) * NURSERY_RATE * (0.8 + random() * 0.4) + random()), 0, STAT_MAX);
+    return Math.max(0, Math.floor(v + Math.max(0, target - v) * NURSERY_RATE * (0.8 + random() * 0.4) + random()));
   });
   return { ...h, values, fatigue: 0, form: 2 };
 }
@@ -377,7 +408,7 @@ function trainWeek(h: Horse, sequence: number[], raceWeek: boolean, random: Rand
   const values = h.values.map((v, i) => {
     const decline = over ? v * DECLINE[i] * over * 0.5 : 0;
     const raw = v + gains[i] - decline;
-    return clamp(Math.floor(raw + random()), 0, STAT_MAX);
+    return Math.max(0, Math.floor(raw + random()));
   });
   // 調子：疲労・調整・平均への回帰
   const adjusted = sequence.includes(6) && raceWeek;

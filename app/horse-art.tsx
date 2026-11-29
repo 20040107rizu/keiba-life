@@ -25,9 +25,10 @@ export function appearanceOf(horse: Horse) {
  const coatIndex = coats[requested] ? requested : 0;
  const coat = real && real.coatName !== coats[coatIndex][0] ? [real.coatName, ...coats[coatIndex].slice(1)] : coats[coatIndex];
  const silks: Silks = horse.appearance?.silks ?? { body: colors[roll(8, 7)], sleeve: colors[roll(14, 7)], pattern: roll(19, 6), cap: colors[roll(25, 7)] };
- // 写真の番号：芦毛の濃さ（4d 黒っぽい・4w 白い）は別の写真。尾花栗毛は肖像だけ別の写真（3f）
- const photo = coatIndex === 4 && real?.shade ? '4' + real.shade[0] : String(coatIndex);
- return { coat, coatIndex, photo, flaxen: coatIndex === 3 && !!real?.flaxen, silks, blaze: real?.face ?? horse.appearance?.blaze ?? roll(5, 4), hood: horse.appearance?.hood ?? (roll(11, 4) === 0 ? silks.body : ''),
+ // 写真の番号：芦毛の濃さ（4d 黒っぽい・4w 白い）と尾花栗毛（3f）は別の写真（肖像・レース・走りのコマ・パドック）
+ const flaxen = coatIndex === 3 && !!real?.flaxen;
+ const photo = coatIndex === 4 && real?.shade ? '4' + real.shade[0] : flaxen ? '3f' : String(coatIndex);
+ return { coat, coatIndex, photo, flaxen, silks, blaze: real?.face ?? horse.appearance?.blaze ?? roll(5, 4), hood: horse.appearance?.hood ?? (roll(11, 4) === 0 ? silks.body : ''),
   faceFixed: real?.face !== undefined, legs: real?.legs };
 }
 
@@ -41,8 +42,8 @@ export type PhotoRegions = { cap?: Region; silks?: Region; saddle?: Region; hood
 const pictures = new Map<string, Promise<HTMLImageElement>>();
 const readyPictures = new Map<string, HTMLImageElement>();
 
-function photoPath(view: HorseView, look: Pick<Look, 'photo' | 'flaxen'>) {
- return '/horses/' + view + '-' + (view === 'portrait' && look.flaxen ? '3f' : look.photo) + '.webp';
+function photoPath(view: HorseView, look: Pick<Look, 'photo'>) {
+ return '/horses/' + view + '-' + look.photo + '.webp';
 }
 
 function loadPicture(path: string) {
@@ -190,7 +191,7 @@ function paintLegs(ctx: CanvasRenderingContext2D, width: number, height: number,
 export function preloadRaceHorses(looks: Look[]) {
  const views: HorseView[] = ['side','side2','front','charge','rear'];
  const photos = [...new Set(looks.map(look=>look.photo))];
- return Promise.allSettled([loadPicture('/racehorse.webp'),...views.flatMap(view=>photos.map(photo=>loadPicture(photoPath(view,{photo,flaxen:false}))))]);
+ return Promise.allSettled([loadPicture('/racehorse.webp'),...views.flatMap(view=>photos.map(photo=>loadPicture(photoPath(view,{photo}))))]);
 }
 
 const gaitPath=(photo:string)=>'/horses/gait-'+photo+'.webp';
@@ -212,6 +213,7 @@ export function raceHorsePhoto(view: HorseView | number, look: Look, cap: string
   ctx.drawImage(image,view%4*w,Math.floor(view/4)*h,w,h,0,0,canvas.width,canvas.height);
   const marks=raceGaitRegions[view];
   if(marks)tint(ctx,canvas.width,canvas.height,marks,look,cap,'side');
+  if(marks?.legs&&look.legs)paintLegs(ctx,canvas.width,canvas.height,marks.legs,look,'side');
  }else paintPhoto(ctx,image,view,look,canvas.width,canvas.height,cap);
  return canvas;
 }

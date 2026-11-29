@@ -1,7 +1,7 @@
 // lib/gacha.ts
 // ガチャの種類：新馬ガチャ（game.ts の drawHorses）・ピックアップガチャ（3頭それぞれ別のガチャ）・繁殖馬ガチャ・アイテムガチャ
 import { BROODMARE_MAX_AGE } from './breeding';
-import { GACHA_CEILING_BONUS, SSS_CEILING_MAX, capSssCeiling, GACHA_RATES, HORSE_AGE_WEEKS, PICKUP_COUNT, PICKUP_WEEKS, STAT_MAX, addItem, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, pickupNames, pickupPeriod, type Game, type Horse } from './game';
+import { GACHA_CEILING_BONUS, SSS_CEILING_MAX, capSssCeiling, GACHA_RATES, HORSE_AGE_WEEKS, PICKUP_COUNT, PICKUP_WEEKS, addItem, softCeiling, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, pickupNames, pickupPeriod, type Game, type Horse } from './game';
 import { clamp, seeded } from './random';
 import { horseNames } from './roster';
 
@@ -17,8 +17,10 @@ export const PICKUP_RATES = { pick: 0.02, ssr: GACHA_RATES.ssr - 0.02, sr: GACHA
  * 能力の順は [スピード, スタミナ, パワー, 瞬発力, 根性, 賢さ]、適性は [短距離, マイル, 中距離, 長距離, 芝, ダート]
  */
 export const SPECIAL_PICKUPS: Record<string, { values: number[]; potential: number[]; apt: number[]; style: number; growth: number; rate: number }> = {
-  'ディープインパクト': { values: [820, 780, 740, 880, 760, 760], potential: [1200, 1180, 1160, 1200, 1170, 1160], apt: [3, 6, 7, 7, 7, 2], style: 3, growth: 1, rate: 0.01 },
+  'ディープインパクト': { values: [820, 780, 740, 880, 760, 760], potential: [1250, 1230, 1210, 1250, 1220, 1210], apt: [3, 6, 7, 7, 7, 2], style: 3, growth: 1, rate: 0.01 },
 };
+/** v16.18 までのディープの成長限界（上限1200のころ）。セーブにこの値のまま残っていれば読み込み時に今の値へ */
+export const OLD_DEEP_POTENTIAL = [1200, 1180, 1160, 1200, 1170, 1160];
 export const isSpecialPickup = (name: string) => !!SPECIAL_PICKUPS[name];
 /** そのピックアップ馬のガチャの排出率（ピックアップ馬・ほかのSSR・SR・R） */
 export function pickupRates(name: string) {
@@ -122,8 +124,8 @@ function makeBreeder(rarity: number, taken: Set<string>, time: number, random: (
   const free = pool.filter(n => !taken.has(n));
   const name = (free.length ? free : pool)[Math.floor(random() * (free.length || pool.length))];
   taken.add(name);
-  const values = Array.from({ length: 6 }, () => clamp(breederBase[rarity] + Math.floor(random() * 60), 0, STAT_MAX));
-  const potential = values.map(v => clamp(v + 80 + Math.floor(random() * 60), 0, STAT_MAX));
+  const values = Array.from({ length: 6 }, () => Math.max(0, breederBase[rarity] + Math.floor(random() * 60)));
+  const potential = values.map(v => Math.round(softCeiling(v + 80 + Math.floor(random() * 60))));
   const g = random();
   return {
     id: 'breeder-' + uid(), name, age: 5 + Math.floor(random() * 4), ageDue: time + HORSE_AGE_WEEKS, sex, values, potential,
