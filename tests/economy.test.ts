@@ -1069,11 +1069,11 @@ test('owners cup course rotates weekly over real JRA courses, the same for every
   seen.add(cupCourseLabel(first + w * WEEK_MS));
  }
  assert.equal(seen.size, CUP_COURSES.length);
- // ダートの週：CPU馬はダート適性、結果は何度計算しても同じ
+ // ダートの週（12/7 以降なのでCPU馬はいない）：結果は何度計算しても同じ
  const dirtWeek = first + CUP_COURSES.findIndex(c => c.surface === 'ダート') * WEEK_MS;
  const h = initialGame().horses[0];
  const field = cupField(dirtWeek, [cupEntry('uid-a', h)]);
- assert.ok(field.filter(e => !e.ownerId).every(e => e.horse.apt[5] >= 4));
+ assert.ok(field.length === 1 && field.every(e => e.ownerId));
  assert.deepEqual(computeCup(dirtWeek, [cupEntry('uid-a', h)]), computeCup(dirtWeek, [cupEntry('uid-a', h)]));
  assert.equal(cupReplay(computeCup(dirtWeek, [cupEntry('uid-a', h)])!, [cupEntry('uid-a', h)])!.race.surface, 'ダート');
 });
@@ -1122,4 +1122,41 @@ test('stable sort: total power and each stat, highest first', async () => {
  assert.deepEqual(powerLabel(a, 'name'), { label: '総合', value: 3400 });
  assert.equal(STABLE_SORTS.length, 10);
  assert.ok(isStableSort('stat3') && !isStableSort('stat9') && !isStableSort(null));
+});
+
+test('owners cup from 12/7: only entered horses run (even 1), past weeks keep the CPU fill', async () => {
+ const { CUP_ENTRANTS_ONLY_FROM, cupFillsCpu, WEEK_MS } = await import('../lib/cup');
+ const nov30 = Date.UTC(2026, 10, 29, 15), dec7 = Date.UTC(2026, 11, 6, 15);
+ assert.equal(CUP_ENTRANTS_ONLY_FROM, dec7);
+ assert.ok(cupFillsCpu(nov30) && !cupFillsCpu(dec7) && !cupFillsCpu(dec7 + WEEK_MS));
+ const g = initialGame();
+ const h = (i: number) => ({ ...g.horses[i % g.horses.length], id: 'h' + i, name: 'テスト' + i });
+ // 11/30 はそれまでどおり12頭
+ assert.equal(computeCup(nov30, [cupEntry('a', h(0))])!.size, CUP_MIN_FIELD);
+ for (const n of [1, 2, 3, 7]) {
+  const entries = Array.from({ length: n }, (_, i) => cupEntry('u' + i, h(i), i === 0 ? 'take' : 'apprentice'));
+  const r = computeCup(dec7, entries)!;
+  assert.equal(r.size, n);
+  assert.equal(r.runners.length, n);
+  assert.ok(r.runners.every(x => x.userId));
+  assert.equal(r.times.length, n);
+  assert.deepEqual(r.uids.length, n);
+  const doc = cupResultDoc(r) as Record<string, unknown>;
+  assert.equal(doc.v, 2);
+  assert.equal(doc.size, (doc.uids as string[]).length);
+  assert.deepEqual(parseCupResult(doc), r);
+  const replay = cupReplay(r, entries, 'u0')!;
+  assert.ok(replay, 'replay works for ' + n);
+  assert.equal(replay.order.length, n);
+  assert.ok(replay.order.every(e => e.frame >= 1 && e.frame <= 8));
+  // 賞金は実際の着順の分だけ（1頭なら1着だけ）
+  const settled = settleCup(g, [r], 'u' + (n - 1)).settled[0];
+  assert.equal(settled.prize, prizeFor(CUP_RACE, settled.rank - 1));
+  assert.ok(settled.rank <= n);
+ }
+ // 12/7 以降の回で CPU 入りの結果（古い版が計算したもの）は読まない。11/30 の CPU 入りは読める
+ const old = computeCup(nov30, [cupEntry('a', h(0))])!;
+ assert.equal(parseCupResult({ ...cupResultDoc(old), raceAt: dec7 }), null);
+ assert.ok(parseCupResult(cupResultDoc(old)));
+ assert.equal(Object.keys(cupResultDoc(old)).includes('v'), false);
 });

@@ -2,7 +2,7 @@
 // オーナーズカップ：毎週月曜 0:00（日本時間）発走の友だち対抗戦（計算は lib/cup.ts、通信は lib/cup-online.ts）
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ChevronRight, MapPin, PlayCircle, RefreshCw, Trophy } from 'lucide-react';
-import { CUP_MIN_FIELD, CUP_RACE, CUP_TITLE, cupCountdown, cupDate, cupEligible, cupCourseLabel, cupRace, cupRaceAt, cupReplay, cupSnapshot, WEEK_MS, type CupResult } from '../lib/cup';
+import { CUP_RACE, CUP_TITLE, cupCountdown, cupDate, cupEligible, cupCourseLabel, cupRace, cupRaceAt, cupReplay, cupSnapshot, WEEK_MS, type CupResult } from '../lib/cup';
 import { loadCupWeek, saveCupEntry, serverNow, syncServerClock, withdrawCupEntry, type CupWeek } from '../lib/cup-online';
 import { formatTime, prizeFor, rarity, styles, type Game, type Result } from '../lib/game';
 import { formatYen, formatYenJa } from '../lib/economy';
@@ -120,11 +120,11 @@ export function OwnersCup(p: Props) {
      <div><dt>出走</dt><dd>リーグのメンバーが1人1頭（騎手も選ぶ）</dd></div>
      <div><dt>馬</dt><dd>現役でケガをしていない馬（クラス・年齢は問わない）</dd></div>
      <div><dt>コース</dt><dd>今週 {cupCourseLabel(raceAt)} · 来週 {cupCourseLabel(raceAt + WEEK_MS)}</dd></div>
-     <div><dt>頭数</dt><dd>最大16頭。{CUP_MIN_FIELD}頭に満たないときは、ほかの厩舎の馬が入ります</dd></div>
+     <div><dt>頭数</dt><dd>最大16頭。登録した馬だけで走ります（1頭でも開催）</dd></div>
     </dl>
     <h3>賞金</h3>
     <ol className="entry-prizes">{[0, 1, 2, 3, 4].map(i => <li key={i} className={i === 0 ? 'first' : ''}><small>{i + 1}着</small><b><Yen value={prizeFor(CUP_RACE, i)}/></b></li>)}</ol>
-    <p className="muted">6着以下は賞金なし · 登録料 無料 · 騎乗料はレース後に精算</p>
+    <p className="muted">6着以下は賞金なし（出走が5頭より少ないときは、その頭数の着まで） · 登録料 無料 · 騎乗料はレース後に精算</p>
    </section>
   </section>
 

@@ -141,7 +141,11 @@ service cloud.firestore {
         allow read: if canReadLeague(leagueId);
         allow create: if canReadLeague(leagueId) && cupId()
           && request.time.toMillis() >= cupTime()
-          && data().keys().hasOnly(['raceAt', 'uids', 'order', 'createdBy', 'createdAt'])
+          // 2026-12-07 の回から登録した馬だけで走る：v=2・size（出走頭数）＝持ち主の数（CPU馬なし）。古い版の端末の結果は書けない
+          && ((cupTime() < 1796569200000 && data().keys().hasOnly(['raceAt', 'uids', 'order', 'createdBy', 'createdAt']))
+            || (cupTime() >= 1796569200000
+              && data().keys().hasOnly(['raceAt', 'uids', 'order', 'createdBy', 'createdAt', 'v', 'size'])
+              && data().v == 2 && data().size is int && data().size >= 1 && data().size == data().uids.size()))
           && data().raceAt == cupTime()
           && data().uids is list && data().uids.size() <= 16
           && data().order is string && data().order.size() < 100000

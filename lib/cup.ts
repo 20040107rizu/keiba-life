@@ -49,8 +49,16 @@ export function cupRace(raceAt: number): Race & { model: string } {
 export const cupCourseLabel = (raceAt: number) => { const r = cupRace(raceAt); return r.venue + ' ' + r.surface + r.distance + 'm'; };
 /** フルゲート（frameOf が16頭まで） */
 export const CUP_GATE = 16;
-/** 登録が少ないときは、ほかの厩舎の馬（CPU）でこの頭数まで埋める */
+/** 2026-11-30 の回まで：登録が少ないときは、ほかの厩舎の馬（CPU）でこの頭数まで埋めていた（過去の回の中継を作り直すためだけに残す） */
 export const CUP_MIN_FIELD = 12;
+/**
+ * 2026-12-07 0:00 JST の回から、登録した馬だけで走る（1頭でも開催。v16.26）。
+ * これより前の回は CPU で12頭まで埋める（保存済みの結果・中継をそのまま再現するため）。
+ * この回からの結果は Firestore に v=2・size（＝出走した持ち主の数）を付けて保存し、ルールが size == uids の数を確かめる
+ * （古い版の端末が CPU 入りの結果を先に保存してしまうのを防ぐ）。
+ */
+export const CUP_ENTRANTS_ONLY_FROM = 1_796_569_200_000;
+export const cupFillsCpu = (raceAt: number) => raceAt < CUP_ENTRANTS_ONLY_FROM;
 /** 埋める馬の強さ（G2級。友だちのよく育った馬なら勝てる） */
 const CPU_BASE = 430 + 6 * 58;
 
@@ -118,7 +126,7 @@ const originalId = (id: string) => id.split(':').slice(2).join(':');
 
 /**
  * 出馬表。登録（持ち主ごとに1頭）を userId 順に並べ、発走時刻の乱数で馬番を決める。
- * 足りない分はCPU馬で CUP_MIN_FIELD 頭まで埋める。同じ騎手が2頭に乗ることはない（あとの方は騎手なし）。
+ * 2026-11-30 の回までは、足りない分をCPU馬で CUP_MIN_FIELD 頭まで埋めた（12/7 からは登録した馬だけ）。同じ騎手が2頭に乗ることはない（あとの方は騎手なし）。
  * me を渡すと、その人の馬を「自分の馬」として表示用に印を付ける（結果には影響しない）。
  */
 export function cupField(raceAt: number, entries: CupEntry[], me?: string): Entry[] {
@@ -126,7 +134,7 @@ export function cupField(raceAt: number, entries: CupEntry[], me?: string): Entr
   const race = cupRace(raceAt);
   const sorted = [...entries].sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
   const picked = shuffle(random, sorted).slice(0, CUP_GATE);
-  const size = Math.max(CUP_MIN_FIELD, picked.length);
+  const size = cupFillsCpu(raceAt) ? Math.max(CUP_MIN_FIELD, picked.length) : picked.length;
   const gates = shuffle(random, Array.from({ length: size }, (_, i) => i + 1));
   const used = new Set<string>();
   const taken = new Set(picked.map(e => e.horse.name));
@@ -173,6 +181,8 @@ export function parseCupResult(raw: Record<string, unknown>): CupResult | null {
     if (!isCupRaceAt(raw.raceAt) || typeof raw.order !== 'string') return null;
     const v = JSON.parse(raw.order) as Partial<CupResult>;
     if (!Array.isArray(v.runners) || !v.runners.length) return null;
+    // 12/7 の回からは CPU 馬の入った結果は無効（古い版の端末が計算したもの）
+    if (!cupFillsCpu(raw.raceAt) && v.runners.some(r => !r || typeof r.userId !== 'string')) return null;
     const runners: CupRunner[] = v.runners.filter(r => r && typeof r.number === 'number' && typeof r.name === 'string').map(r => ({
       number: r.number, horseId: String(r.horseId ?? ''), name: r.name, jockeyId: String(r.jockeyId ?? apprentice.id),
       ...(typeof r.userId === 'string' ? { userId: r.userId, nickname: String(r.nickname ?? 'ななし') } : {}),
@@ -188,7 +198,10 @@ export function parseCupResult(raw: Record<string, unknown>): CupResult | null {
   }
 }
 /** Firestore に書く形 */
-export const cupResultDoc = (r: CupResult) => ({ raceAt: r.raceAt, uids: r.uids, order: JSON.stringify({ runners: r.runners, times: r.times, margins: r.margins, pace: r.pace, size: r.size }) });
+export const cupResultDoc = (r: CupResult) => ({
+  raceAt: r.raceAt, uids: r.uids, order: JSON.stringify({ runners: r.runners, times: r.times, margins: r.margins, pace: r.pace, size: r.size }),
+  ...(cupFillsCpu(r.raceAt) ? {} : { v: 2, size: r.size }),
+});
 
 /**
  * 中継で見るための Result。登録から計算し直し、保存された着順と同じときだけ返す
