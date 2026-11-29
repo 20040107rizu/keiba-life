@@ -760,3 +760,26 @@ test('non-Deep pickups are stronger than normal SSR but below ディープイン
  assert.ok(avg(pv) > avg(normal.map(h => sum(h.values))) + 180, 'pickup values clearly higher');
  assert.ok(avg(pp) > avg(normal.map(h => sum(h.potential))) + 40, 'pickup ceilings higher');
 });
+
+test('real horses: every roster name has a researched coat; markings use the documented format', async () => {
+ const { realLook, realLookNames } = await import('../lib/real-looks');
+ const roster = await import('../lib/roster');
+ const { breederNames } = await import('../lib/gacha');
+ const all = [...roster.pickupHorseNames, ...roster.horseNames.flat(), ...roster.starterNames, ...roster.cpuNames, ...roster.studNames, ...roster.damNames, ...breederNames.mare, ...breederNames.sire];
+ for (const n of all) assert.ok(realLook(n), n + ' has no real look');
+ assert.equal(new Set(all).size, realLookNames().length);
+ for (const n of realLookNames()) {
+  const r = realLook(n)!;
+  assert.ok(r.coat >= 0 && r.coat <= 5);
+  if (r.face !== undefined) assert.ok([0, 1, 2, 3].includes(r.face));
+  if (r.legs) { assert.equal(r.legs.length, 4); r.legs.forEach(l => assert.ok(l === undefined || [0, 1, 2, 3].includes(l))); }
+ }
+ const deep = realLook('ディープインパクト')!;
+ assert.equal(deep.coatName, '鹿毛'); assert.equal(deep.face, 1); assert.equal(deep.legs![2], 2);
+ assert.equal(realLook('ゴールドシップ')!.coatName, '芦毛');
+ assert.equal(realLook('ソダシ')!.coatName, '白毛');
+ assert.equal(realLook('エルコンドルパサー')!.coatName, '黒鹿毛');
+ assert.deepEqual(realLook('マヤノトップガン')!.legs, [3, 2, 3, 0]);
+ assert.equal(realLook('架空の馬'), undefined);
+ assert.equal(realLook('constructor'), undefined);
+});

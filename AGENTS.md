@@ -179,3 +179,10 @@ npm run dev         # http://localhost:3000
 - `pickupFor`（lib/gacha.ts）：ディープ以外のピックアップ馬は `gachaBase(2) + PICKUP_VALUE_BONUS(40)`、成長限界の中心 `GACHA_CEILING_BONUS + PICKUP_CEILING_BONUS(60)`。`capPickupCeiling` でSSSは最大4つ、さらに `belowSpecial` で SSS を必ず4つ（高い順4つを1150以上へ）にし、合計を ディープ−100（能力）・ディープ−40（成長限界）まで下げる（能力は高い能力から1ずつ、成長限界はSSでない能力から）。
 - シミュレーション（/workspace/keiba-app/stats/gap.ts）：能力平均 通常SSR 714・ピックアップ 753・ディープ 790／成長限界平均 1161・1171・1178／SSS 平均3.5（4つは65%）・必ず4・6。
 - 期間ごとの能力は変わる（表紙の「成長予想」は自動で反映）。セーブ済みの馬はそのまま。
+
+## 実在馬の見た目（v16.17）
+- `lib/real-looks.ts`：実在の116頭（ピックアップ・通常SSR・SR・R・CPU・種牡馬・繁殖馬）の毛色・顔（なし/星/流星/大流星）・四肢（左前・右前・左後・右後、なし/小白/白/長白、未確認は '?'）。出典は docs/実在馬の見た目.md（毛色は Wikipedia の「色」／JBIS、顔・四肢は Wikipedia の「斑」か写真で確かめたものだけ）。
+- `appearanceOf`（app/horse-art.tsx）は名前で引いて毛色・顔を上書きし、`legs` を返す（セーブ済みの馬も名前で反映。セーブの形は変えない。調教の併走相手 `:partner` は対象外）。表示名の毛色（`coat[0]`）は本当の毛色（青毛・栃栗毛も）。
+- 顔：決まっている馬は写真にもともとある白を毛色でならしてから描く。四肢：`horsePhotoRegions` の `legs`（視点ごとの「蹄冠→膝」の線と太さ）に沿って `paintLegs` が白を描き、白でない脚は写真の白を脚の色（鹿毛系は黒、栗毛は毛色）でならす。未確認の脚・顔は写真のまま。
+- 未対応：3Dレース・調教の走り（gait）の四肢の白、尾花栗毛のたてがみ・尾、芦毛の濃さ。
+- 見た目の確認用ページ（アプリ外）：/workspace/pwrun/looksheet（esbuild で `HorsePortrait` を全頭並べる）。

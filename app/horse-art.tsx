@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { horsePhotoRegions } from './horse-photo-regions';
 import { raceGaitRegions } from './race-gait-regions';
 import type { Horse, Silks } from '../lib/game';
+import { realLook } from '../lib/real-looks';
 
 export const coats = [
  ['鹿毛','#935535','#633821','#282322'], ['黒鹿毛','#554037','#392721','#211c20'],
@@ -18,18 +19,22 @@ export function appearanceOf(horse: Horse) {
  const sourceId = horse.id.startsWith('friend:') ? horse.id.split(':').slice(2).join(':') : horse.id;
  for (const char of sourceId) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
  const roll = (shift: number, count: number) => (seed >>> shift) % count;
- const requested = horse.appearance?.coat ?? roll(1, 6);
+ // 実在の馬は名前で毛色・顔・四肢の白を決める（lib/real-looks.ts。セーブ済みの馬も名前で反映）。調教の併走相手（:partner）は除く
+ const real = sourceId.endsWith(':partner') ? undefined : realLook(horse.name);
+ const requested = real?.coat ?? horse.appearance?.coat ?? roll(1, 6);
  const coatIndex = coats[requested] ? requested : 0;
- const coat = coats[coatIndex];
+ const coat = real && real.coatName !== coats[coatIndex][0] ? [real.coatName, ...coats[coatIndex].slice(1)] : coats[coatIndex];
  const silks: Silks = horse.appearance?.silks ?? { body: colors[roll(8, 7)], sleeve: colors[roll(14, 7)], pattern: roll(19, 6), cap: colors[roll(25, 7)] };
- return { coat, coatIndex, silks, blaze: horse.appearance?.blaze ?? roll(5, 4), hood: horse.appearance?.hood ?? (roll(11, 4) === 0 ? silks.body : '') };
+ return { coat, coatIndex, silks, blaze: real?.face ?? horse.appearance?.blaze ?? roll(5, 4), hood: horse.appearance?.hood ?? (roll(11, 4) === 0 ? silks.body : ''),
+  faceFixed: real?.face !== undefined, legs: real?.legs };
 }
 
 type Look = ReturnType<typeof appearanceOf>;
 export type HorseView = 'portrait' | 'charge' | 'side' | 'side2' | 'front' | 'rear';
 type RGB = [number, number, number];
 export type Region = [left: number, top: number, right: number, bottom: number];
-export type PhotoRegions = { cap?: Region; silks?: Region; saddle?: Region; hood?: Region; blaze?: Region };
+export type LegLine = [coronetX: number, coronetY: number, kneeX: number, kneeY: number, width: number];
+export type PhotoRegions = { cap?: Region; silks?: Region; saddle?: Region; hood?: Region; blaze?: Region; legs?: LegLine[] };
 
 const pictures = new Map<string, Promise<HTMLImageElement>>();
 const readyPictures = new Map<string, HTMLImageElement>();
@@ -69,6 +74,9 @@ function tint(ctx: CanvasRenderingContext2D, width: number, height: number, mark
  const helmet = rgb(cap);
  const hood = look.hood ? rgb(look.hood) : undefined;
  const pale: RGB = [234,225,212];
+ const coatRgb = rgb(look.coat[1]);
+ const coatLuma = coatRgb[0]*0.21+coatRgb[1]*0.72+coatRgb[2]*0.07;
+ const erasable = look.coatIndex<4;
  for (let y=0;y<image.height;y++) for (let x=0;x<width;x++) {
   const i=(y*width+x)*4;
   if (data[i+3]<32) continue;
@@ -100,6 +108,10 @@ function tint(ctx: CanvasRenderingContext2D, width: number, height: number, mark
    mix=clamp((1-Math.hypot(nx,ny))*3)*0.54;
    color=hood;
   }
+  // 実在の馬：写真にもともとある顔の白を毛色でならしてから、本当の白斑を描く
+  if (face && look.faceFixed && erasable && inRegion(u,v,marks.blaze) && luma>coatLuma+55) {
+   color=coatRgb;mix=clamp((luma-coatLuma-55)/40)*0.9;
+  }
   if (face && look.blaze && inRegion(u,v,marks.blaze) && luma>42) {
    const [left,upper,right,lower]=marks.blaze;
    const nx=(u-left)/(right-left)-0.5;
@@ -110,6 +122,7 @@ function tint(ctx: CanvasRenderingContext2D, width: number, height: number, mark
    if(edge>0) {color=pale;mix=clamp(edge)*0.62;}
   }
   if(mix<=0)continue;
+  if(color===coatRgb){for(let channel=0;channel<3;channel++)data[i+channel]=data[i+channel]*(1-mix)+clamp(coatRgb[channel]*(0.55+luma/420),0,255)*mix;continue;}
   // Apply color to the photographed material while retaining its shadows and highlights.
   const light=color===pale ? 0.46+luma/430 : 0.23+luma/125;
   for(let channel=0;channel<3;channel++) {
@@ -124,6 +137,50 @@ function paintPhoto(ctx: CanvasRenderingContext2D, image: HTMLImageElement, view
  ctx.drawImage(image,0,0,width,height);
  const marks=horsePhotoRegions[view]?.[look.coatIndex];
  if (marks) tint(ctx,width,height,marks,look,cap,view);
+ if (marks?.legs && look.legs) paintLegs(ctx,width,height,marks.legs,look,view);
+}
+
+/** 四肢の白の長さ（蹄冠→膝の線上の割合）：小白・白（球節まで）・長白 */
+const LEG_WHITE = [0,0.14,0.34,0.68];
+/**
+ * 実在の馬の四肢：決まっている脚だけ、写真の白をならしてから本当の白を描く（未確認の脚は写真のまま）。
+ * 鹿毛・黒鹿毛・青鹿毛の脚は黒、栗毛は毛色でならす。芦毛・白毛はならさない
+ */
+function paintLegs(ctx: CanvasRenderingContext2D, width: number, height: number, lines: LegLine[], look: Look, view: HorseView) {
+ const points: RGB = look.coatIndex===3 ? rgb(look.coat[2]) : [38,31,29];
+ const pointLuma = points[0]*0.21+points[1]*0.72+points[2]*0.07;
+ const pale: RGB = [238,232,222];
+ lines.forEach((line,leg)=>{
+  const code=look.legs?.[leg];
+  if(code===undefined||!line[4])return;
+  const [cx,cy,kx,ky]=[line[0]*width,line[1]*height,line[2]*width,line[3]*height];
+  const r=line[4]*width, vx=kx-cx, vy=ky-cy, len=Math.hypot(vx,vy);
+  if(len<1)return;
+  const x0=Math.max(0,Math.floor(Math.min(cx,kx)-r*2)), x1=Math.min(width,Math.ceil(Math.max(cx,kx)+r*2));
+  const y0=Math.max(0,Math.floor(Math.min(cy,ky)-r*2)), y1=Math.min(height,Math.ceil(Math.max(cy,ky)+r*2));
+  if(x1<=x0||y1<=y0)return;
+  const image=ctx.getImageData(x0,y0,x1-x0,y1-y0), data=image.data;
+  const top=LEG_WHITE[code]??0;
+  for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
+   const i=(y*image.width+x)*4;
+   if(data[i+3]<100)continue;
+   const px=x+x0-cx, py=y+y0-cy;
+   const t=(px*vx+py*vy)/(len*len), d=Math.abs(px*vy-py*vx)/len;
+   if(t<-0.07||t>0.8||d>r)continue;
+   const [red,green,blue]=[data[i],data[i+1],data[i+2]];
+   if(view==='portrait'&&green-Math.max(red,blue)>8)continue; // 芝生
+   const luma=red*0.21+green*0.72+blue*0.07;
+   const side=clamp((r-d)/(r*0.35));
+   // 白の上端は少し波打たせて、塗ったように見せない
+   const edge=top+Math.sin(d/r*5+leg)*0.02;
+   let target: RGB|undefined, mix=0;
+   if(code>0&&t<=edge){target=pale.map(c=>clamp(c*(0.8+luma/900),0,255)) as RGB;mix=clamp((edge-t)*16)*side*0.93;}
+   else if(look.coatIndex<4&&luma>pointLuma+45){target=points.map(c=>clamp(c*(0.62+luma/380),0,255)) as RGB;mix=clamp((luma-pointLuma-45)/50)*side*0.88;}
+   if(!target||mix<=0)continue;
+   for(let c=0;c<3;c++)data[i+c]=data[i+c]*(1-mix)+target[c]*mix;
+  }
+  ctx.putImageData(image,x0,y0);
+ });
 }
 
 export function preloadRaceHorses(looks: Look[]) {
