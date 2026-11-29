@@ -250,7 +250,7 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
       art: <PickupArt horse={h} weeksLeft={pickup.weeksLeft} k={k} />,
       thumb: <div className={'pk-thumb k' + k}><HorsePortrait horse={h} view="charge" /></div>,
       say: isSpecialPickup(h.name) ? h.name + '、別格の能力で登場！' : h.name + 'の排出率アップ中！',
-      rates: <><p className="muted">{isSpecialPickup(h.name) ? h.name + '（SSR）は別格の能力のため、排出率は' + pct(rate.pick) + 'です。' : h.name + '（SSR）の排出率が上がっています。ピックアップ馬は通常のSSRより今の能力が高く、成長限界のSSSが4つそろいます（別格のディープインパクトよりは下）。'}{PICKUP_WEEKS}週ごとに、ピックアップの{PICKUP_COUNT}頭がまとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
+      rates: <><p className="muted">{isSpecialPickup(h.name) ? h.name + '（SSR）は別格の能力のため、排出率は' + pct(rate.pick) + 'です。' : h.name + '（SSR）の排出率が上がっています。ピックアップ馬は通常のSSRより今の能力が高く、成長限界のSSSが4つそろいます。'}{PICKUP_WEEKS}週ごとに、ピックアップの{PICKUP_COUNT}頭がまとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
         <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。ピックアップの12頭は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・ほかのピックアップ・セリには出ません）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p>
         <OddsList odds={pickupGachaOdds(game.time, k)} /></>,
       actions: horseActions('pickup', gachaPrice, k) }; }),
