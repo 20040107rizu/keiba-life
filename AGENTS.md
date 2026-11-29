@@ -148,3 +148,9 @@ npm run dev         # http://localhost:3000
 - 今：トレーニング画面の「エサ」カードを現役馬なら常に出す。上が持っているエサ（「○○を与える ×個数」）、下が「エサを買う」（`app/feed-shop.tsx`）。数は −/＋（1〜99個、`FEED_BUY_MAX`）、1個の値段・持っている数・合計で「○万円で買う」。
 - 値段 `FEED_PRICES`（lib/gacha.ts）：特選にんじん 20万・高級オーツ麦 60万・秘伝の配合飼料 500万円。ガチャ（1連50万・10連450万で、SSR 5%）より割高にして、アイテムガチャの価値を残す。調教券は売らない（ガチャ限定）。
 - `buyFeed(game, itemId, count, reserved)`：騎乗手当の予約分は使わない。持ち物は従来どおり `Game.items`（セーブの形は同じ）。買ったエサは1頭ずつ・まとめて（まとめて有料調教・エサ）のどちらでも与えられる。
+
+## 縦画面のレース・的中圏内の並べ替え・結果の払戻（v16.10）
+- レース画面（3D の `app/race3d/player.tsx` と2Dの `RaceCanvasFallback`）は馬券が何枚でも横にはみ出さない：`.shell{overflow-x:clip}`、`.broadcast` は `minmax(0,1fr)`、馬券の帯（`.watch-ticket-scroll`）だけが横スクロール。scroll-snap は使わない（並べ替え後に元のカードへ吸い付いて先頭に戻らないため）。
+- `app/race3d/tickets.tsx`：的中圏内（`hits`）が 700ms（`SETTLE_MS`）変わらなければ `shown` に反映し、圏内の券を先頭に並べる（FLIP アニメ＋ `scrollTo(0)`）。ラベル「的中圏内」も `shown` を使うので並びと一致。見出しに「的中圏内 N」／終了後は「的中 N」。
+- 結果画面の払戻は `app/result-money.tsx` ＋ `lib/payouts.ts`：`ticketSummary(result)`（券ごとの払戻・倍率と合計）、`officialPayouts(result)`（8券種の当たり目と確定倍率。runRace と同じ `makeOdds`・`winningCombos` で計算し、テストで実際の払戻と一致を確認）。セーブの形は変えない（結果から毎回計算）。
+- シーズンオフのホーム写真は `.rd-hero-pic{background-position:95% 45%}`、アニメは `rdpan-right`（拡大のみ）。

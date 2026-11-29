@@ -1182,3 +1182,50 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .stepper{display:flex;align-items:center;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff;flex:none}
 .stepper button{width:44px;height:44px;display:grid;place-items:center;border:0;background:#f3f6ef;color:var(--navy)}
 .stepper output{min-width:34px;text-align:center;font-weight:850;font-variant-numeric:tabular-nums}
+
+/* ───────── レース画面：縦持ちで横にはみ出さない（v16.10） ───────── */
+/* iPhone では、どこかの子が画面幅より広いと画面全体が縮小表示になる。はみ出しの元になりうる箇所をすべて幅0から縮められるようにする */
+.shell{overflow-x:clip}
+.broadcast{grid-template-columns:minmax(0,1fr);max-width:100%;min-width:0}
+.watching .broadcast>*{min-width:0;max-width:100%}
+.race-details{grid-template-columns:minmax(0,1fr);min-width:0}
+.race-details>*{min-width:0}
+.watch-tickets{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;max-height:none}
+.watch-ticket-heading{align-items:baseline}
+.watch-ticket-heading strong small{font-size:10px;font-weight:700;opacity:.8}
+.watch-ticket-heading>span{margin-left:auto;white-space:nowrap}
+.watch-ticket-count{font-style:normal;font-size:10px;font-weight:800;padding:1px 6px;border-radius:9px;background:#ffffff1a;color:#dfe7da;white-space:nowrap}
+.watch-ticket-count.on{background:#edcc73;color:#3b2a00}
+.watch-ticket-scroll{width:100%;max-width:100%;min-width:0;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;overflow-anchor:none;padding-bottom:2px}
+.watch-ticket{flex:0 0 auto;width:min(176px,46vw);min-width:0;box-sizing:border-box}
+.watch-ticket>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 操作ボタンは1行に収める（結果へ ボタンが右で切れない） */
+.broadcast-controls{flex-wrap:nowrap;min-width:0;max-width:100%}
+.three-broadcast .broadcast-controls{flex-wrap:nowrap}
+.broadcast-controls .button{flex:0 0 auto;min-width:0}
+.broadcast-controls .button.gold-button{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:400px){.broadcast-controls{gap:5px;padding-left:8px;padding-right:8px}.broadcast-controls .button{padding:5px 7px}}
+/* 導入映像（16:9）は縦長の画面で拡大しすぎないよう、横幅に合わせた 4:3 の枠に収める（上下は背景） */
+.three-screen:has(.three-clip){background:radial-gradient(120% 70% at 50% 50%,#2d4a3b,#0d2219)}
+.three-clip{top:50%;bottom:auto;height:min(100%,75vw);transform:translateY(-50%)}
+
+/* ───────── 結果画面：あなたの馬券・払戻金 ───────── */
+.money-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.money-summary>div{display:grid;gap:2px;padding:8px;border-radius:9px;background:#f4f7f1;border:1px solid var(--line);min-width:0}
+.money-summary small{font-size:11px;color:var(--muted);font-weight:750}
+.money-summary strong{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.money-summary .plus strong{color:#1b7a3d}.money-summary .minus strong{color:#a32632}
+.money-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.money-table th,.money-table td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.money-table thead th{font-size:10.5px;color:var(--muted);font-weight:800;padding-top:2px}
+.money-table thead th:first-child,.money-table tbody th{text-align:left}
+.money-table.official thead th:nth-child(2){text-align:left}
+.money-table tbody th{font-weight:750}
+.money-table tbody th b{font-weight:850;margin-right:2px}
+.money-table tr.hit{background:#fff6d6}
+.money-table tr.hit strong{color:#a86400}
+.money-table.official tbody th{vertical-align:top;color:var(--green)}
+.money-table td.combo{text-align:left}
+/* 開催のない時期のホーム写真（hero.webp は 3:1 で馬は右側）：縦長の枠でも先頭の馬の頭と騎手が入るよう右寄せ、ズームも右の馬を中心に */
+.rd-hero-pic{background-position:95% 45%;transform-origin:72% 50%;animation-name:rdpan-right}
+@keyframes rdpan-right{from{transform:scale(1)}to{transform:scale(1.08)}}

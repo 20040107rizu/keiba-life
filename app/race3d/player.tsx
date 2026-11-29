@@ -281,7 +281,7 @@ export default function RaceThree({result,onFinish,showNumbers=true,audioMode='b
     <button className="button broadcast-button" aria-label={paused?'再生':'一時停止'} onClick={()=>{settings.current.paused=!paused;setPaused(!paused);}}>{paused?<Play size={17}/>:<Pause size={17}/>}</button>
     <button className="button broadcast-button" aria-pressed={speed===2} onClick={()=>{settings.current.speed=speed===1?2:1;setSpeed(settings.current.speed);}}>{speed}倍速</button>
     <button className="button broadcast-button" data-audio aria-label={sound?'音声をオフ':'音声をオン'} aria-pressed={sound} onClick={()=>void setAudio(!sound)}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
-    <button className="button broadcast-button" onClick={skip}><SkipForward size={16}/>{race?'次のショット':'動画をスキップ'}</button>
+    <button className="button broadcast-button" aria-label={race?'次のショットへ':'動画をスキップ'} onClick={skip}><SkipForward size={16}/>{race?'次へ':'スキップ'}</button>
    </>}
    <button className="button gold-button" onClick={onFinish}><Flag size={16}/>{stage===4?'着順・払戻を見る':'結果へ'}</button>
   </div>

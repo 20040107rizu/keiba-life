@@ -9,6 +9,7 @@ import { saleQuote, sellHorse, sellHorses } from '../lib/horse-sale';
 import { applyBulkFeed, applyBulkPremium } from '../lib/bulk';
 import { BulkCare } from './bulk-care';
 import { FeedShop } from './feed-shop';
+import { ResultMoney } from './result-money';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
 import { HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
 import { registrationPreview } from '../lib/registration-preview';
@@ -762,7 +763,7 @@ export default function Page(){
    </section>}
    {view==='result'&&result&&<>
     <section className="card"><div className="schedule-title"><h1>{result.race.title}</h1><Grade level={result.race.level}/></div><PrizeList race={result.race}/><h2>着順</h2><div className="finish-columns"><span>タイム</span><span>着差</span></div>{result.order.map((e,i)=><div key={e.number} className="result-row finish-row"><b>{i+1}着</b>{marker(e.number)}<strong>{currentName(e)}<small className="finish-jockey">{jockeyName(e)}</small></strong><time>{formatTime(result.times[i]??0)}</time><small aria-label={result.margins[i]?'着差 '+result.margins[i]:undefined}>{result.margins[i]||'—'}</small></div>)}</section>
-    <section className="card"><h2>賞金と払戻</h2><p>厩舎賞金 <strong>{amount(result.prize)}円</strong></p><p>馬券払戻 <strong>{amount(result.payouts.reduce((a,b)=>a+b,0))}円</strong></p>{result.tickets.map((t,i)=><div className="result-row" key={i}><span>{types[t.type]} {t.numbers.join(ordered(t.type)?' → ':' − ')} · {amount(t.stake)}円</span><strong>{result.payouts[i]?'払戻 '+amount(result.payouts[i])+'円':'不的中'}</strong></div>)}</section>
+    <ResultMoney result={result}/>
     <div className="actions"><button className="button primary" onClick={()=>go('training')}>トレーニングへ</button><button className="button outline" onClick={()=>go('races')}>レース一覧</button></div>
    </>}
    {view==='silks'&&silk&&<>

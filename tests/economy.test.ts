@@ -588,3 +588,33 @@ test('feed can be bought with money (not the riding-fee reserve) and then fed', 
  assert.equal(fed.horses.find(h => h.id === tired.id)!.fatigue, Math.max(0, tired.fatigue - 25));
  assert.equal(migrate(JSON.parse(serialize(bought))).items?.carrot, 3);
 });
+
+test('result screen money: official payouts match what runRace actually paid, totals and no-bet races', async () => {
+ const { officialPayouts, ticketSummary } = await import('../lib/payouts');
+ const game = initialGame();
+ const h = game.horses[0];
+ const key = '1-3-' + debut.title;
+ const tickets = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(type => [type === 2 ? [1, 2] : [1, 2, 3].slice(0, [1, 1, 2, 2, 2, 2, 3, 3][type])].map(numbers => ({ type, numbers, stake: 1000 })));
+ const registered = { ...game, time: debut.week, points: 1e9, cards: { [key]: { registered: h.id, jockeyId: 'tanabe', entries: [], tickets: [] } } };
+ const card = { ...cardFor(registered, debut), tickets };
+ const { result } = runRace(registered, debut, card, seeded('pay'));
+ const official = officialPayouts(result);
+ assert.equal(official.length, 8);
+ assert.ok(official.every(o => o.combos.length >= 1 && o.combos.every(c => c.odds >= 1)));
+ assert.deepEqual(official[0].combos[0].numbers, [result.order[0].number]);
+ // 当たった券は、確定倍率 × 賭け金 が実際の払戻と一致
+ result.tickets.forEach((t, i) => {
+  if (!result.payouts[i]) return;
+  const o = official[t.type].combos.find(c => [...c.numbers].sort().join() === [...t.numbers].sort().join() || c.numbers.join() === t.numbers.join());
+  assert.ok(o, 'winning combo listed');
+  assert.equal(result.payouts[i], Math.round(t.stake * o!.odds));
+ });
+ const sum = ticketSummary(result);
+ assert.equal(sum.stake, 8000);
+ assert.equal(sum.paid, result.payouts.reduce((a, b) => a + b, 0));
+ assert.equal(sum.net, sum.paid - 8000);
+ // 馬券なしのレースでも払戻金は出る
+ const { result: none } = runRace({ ...registered, history: [] }, debut, { ...card, tickets: [] }, seeded('pay'));
+ assert.equal(ticketSummary(none).stake, 0);
+ assert.equal(officialPayouts(none).length, 8);
+});
