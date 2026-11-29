@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, Bandage, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
 import { HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { breederGachaPrice, expandedCap, expansionPrice, formatYen, gachaPrice, itemGachaPrice, MAX_STABLE_CAP } from '../lib/economy';
-import { ITEMS, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
+import { ITEMS, buyFeed, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
 import { saleQuote, sellHorse, sellHorses } from '../lib/horse-sale';
 import { applyBulkFeed, applyBulkPremium } from '../lib/bulk';
 import { BulkCare } from './bulk-care';
+import { FeedShop } from './feed-shop';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
 import { HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
 import { registrationPreview } from '../lib/registration-preview';
@@ -448,6 +449,11 @@ export default function Page(){
    notify(plan.targets.length+'頭に'+(item?.name??'エサ')+'を与えました。'+(plan.skipped.length?plan.skipped.length+'頭は除外。':''));
   }catch(error){notify(error instanceof Error?error.message:'与えられませんでした。');}
  }
+ function purchaseFeed(itemId:string,count:number){
+  const item=ITEMS.find(i=>i.id===itemId);
+  try{commit(buyFeed(state,itemId,count,ridingFees));}catch(error){notify(error instanceof Error?error.message:'買えませんでした。');return;}
+  notify((item?.name??'エサ')+'を'+count+'個買いました。');
+ }
  function giveFeed(itemId:string){
   try{commit(feedHorse(state,itemId,horse.id));}catch(error){notify(error instanceof Error?error.message:'与えられませんでした。');return;}
   const item=ITEMS.find(i=>i.id===itemId);
@@ -709,10 +715,12 @@ export default function Page(){
        <span className="gains">{info.main}</span><small>{m.note}</small><small>{info.line}{chosen?(ownedByTicket?' · 調教券で予約済み（タップで取り消し・券は戻る）':' · 予約済み（タップで取り消し）'):useTicket?' · 調教券を使う（残り'+tickets+'枚・代金なし）':short?' · 所持金が足りません':''}</small></button>;
      })}</div>}
     </section>
-    {!horse.retired&&!isFoal(horse)&&ITEMS.some(i=>i.kind==='feed'&&state.items?.[i.id])&&<section className="card" id="feed-items"><h2>エサを与える</h2>
-     <p className="muted">アイテムガチャで手に入れたエサです。与えるとすぐに効きます。</p>
+    {!horse.retired&&!isFoal(horse)&&<section className="card" id="feed-items"><h2>エサ</h2>
+     <p className="muted">与えるとすぐに効きます。エサはここで買えるほか、アイテムガチャでも出ます。</p>
+     {!ITEMS.some(i=>i.kind==='feed'&&state.items?.[i.id])&&<p className="muted">いま持っているエサはありません。</p>}
      <div className="feed-list">{ITEMS.filter(i=>i.kind==='feed'&&state.items?.[i.id]).map(item=>{const block=feedBlock(state,item.id,horse);return <button key={item.id} className={'feed-option r'+item.rarity} disabled={!!block} onClick={()=>giveFeed(item.id)}>
-      <span className="row"><strong>{item.name}</strong><span className="price">×{state.items?.[item.id]}</span></span><small>{block||item.effect}</small></button>;})}</div>
+      <span className="row"><strong>{item.name}を与える</strong><span className="price">×{state.items?.[item.id]}</span></span><small>{block||item.effect}</small></button>;})}</div>
+     <FeedShop game={state} reserved={ridingFees} onBuy={purchaseFeed}/>
     </section>}
     <section className="card"><h2>メニューと能力変動</h2><div className="menu-grid">{menus.map(m=><div key={m.name}><strong>{m.name}</strong><small>{m.gain.map((v,i)=>v?stats[i]+' +'+v:'').filter(Boolean).join('、')||'疲労とケガの回復'}</small><small>疲労 {m.fatigue>0?'+':''}{m.fatigue} / 負傷リスク {m.risk===0?'なし':m.risk>.01?'中':'低'}</small></div>)}</div></section>
     {!bulkPlan&&<div className="board fatigue-board">週末の予想疲労 <strong>{horse.retired||isFoal(horse)?horse.fatigue:horse.injury?Math.max(0,horse.fatigue-40):fatigue}%</strong></div>}
@@ -780,7 +788,7 @@ export default function Page(){
   </Sheet>;})()}
   {itemResult&&<Sheet title={'アイテムガチャ：'+itemResult.length+'個'} close={()=>setItemResult(undefined)}>
    <ul className="item-result">{itemResult.map((item,i)=><li key={i} className={'r'+item.rarity}><b>{rarity[item.rarity]}</b><span><strong>{item.name}</strong><small>{item.effect}</small></span></li>)}</ul>
-   <p className="muted">エサは厩舎の馬の「調教」画面で与えられます。調教券は有料調教を選ぶときに使えます。</p>
+   <p className="muted">エサは厩舎の馬の「調教」画面で与えられます（お金でも買えます）。調教券は有料調教を選ぶときに使えます。</p>
   </Sheet>}
   {historyHorse&&<HorseRaceHistory horse={historyHorse} game={state} close={()=>setHistoryHorse(undefined)} open={r=>{
    setHistoryHorse(undefined);showResult(r,view==='horse'?'horse':'stable');

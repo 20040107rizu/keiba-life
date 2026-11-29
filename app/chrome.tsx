@@ -261,7 +261,7 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
         <p className="muted">10連は、SR以上が必ず1頭含まれます。</p></>,
       actions: horseActions('breeder', breederGachaPrice) },
     { id: 'item', name: 'アイテムガチャ', image: '/shop/training.webp', say: owned.length ? '持ち物：' + owned.map(i => i.name + '×' + game.items![i.id]).join('、') : 'レアなエサや調教券が手に入る！',
-      rates: <><p className="muted">エサは厩舎の馬の調教画面で与えると、すぐ効きます。調教券は有料調教を選ぶときに、代金の代わりに使えます。</p>
+      rates: <><p className="muted">エサは厩舎の馬の調教画面で与えると、すぐ効きます（調教画面の「エサを買う」でお金でも買えます）。調教券は有料調教を選ぶときに、代金の代わりに使えます。</p>
         <dl className="rate-list">{ITEMS.map(i => <div key={i.id}><dt>{rarity[i.rarity]} {i.name}<small>{i.effect}</small></dt><dd>{pct(itemRate(i))}</dd></div>)}</dl>
         <p className="muted">10連は、SR以上が必ず1つ含まれます。</p></>,
       actions: [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(itemGachaPrice(n), true), run: () => onDraw('item', n) })) },

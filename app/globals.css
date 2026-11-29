@@ -1166,3 +1166,19 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 /* 別格のピックアップ（ディープインパクト）：名前の横に小さな札だけ */
 .pk-special{flex:none;padding:1px 5px;border-radius:4px;border:1px solid #ffd65a;color:#ffd65a;font-size:10px;font-weight:900;letter-spacing:.08em;line-height:1.3}
 .pk-card small .pk-special{display:inline-block;margin-right:5px;padding:0 4px;font-size:9.5px;vertical-align:1px}
+
+/* ───────── エサを買う（トレーニング画面の「エサ」カード） ───────── */
+.feed-shop{display:grid;gap:6px;margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
+.feed-shop h3{font-size:15px}
+.feed-shop ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.feed-shop li{display:grid;gap:7px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:#fffdf8}
+.feed-shop-name{display:grid;gap:2px;min-width:0}
+.feed-shop-name strong{font-size:14px;font-weight:850;display:flex;align-items:center;gap:6px}
+.feed-shop-name small{color:var(--muted);font-size:11px}
+.feed-shop .rk{display:inline-block;min-width:30px;font-size:10px;text-align:center;border-radius:4px;padding:1px 3px;color:#fff;background:#7b8a83}
+.feed-shop .rk.r1{background:#3a73c4}.feed-shop .rk.r2{background:#b8862a}
+.feed-shop-buy{display:flex;align-items:center;gap:8px}
+.feed-shop-buy .button{flex:1;min-height:44px}
+.stepper{display:flex;align-items:center;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff;flex:none}
+.stepper button{width:44px;height:44px;display:grid;place-items:center;border:0;background:#f3f6ef;color:var(--navy)}
+.stepper output{min-width:34px;text-align:center;font-weight:850;font-variant-numeric:tabular-nums}

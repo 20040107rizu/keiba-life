@@ -37,7 +37,7 @@ export function BulkCare({ game, reserved, onPremium, onFeed }: {
     <div className="bulk-head"><h2>まとめて有料調教・エサ</h2><button className="text-button" onClick={() => setOpen(false)}>閉じる</button></div>
     <div className="bulk-tabs" role="tablist">
       <button role="tab" aria-selected={mode === 'premium'} onClick={() => setMode('premium')}>有料調教</button>
-      <button role="tab" aria-selected={mode === 'feed'} disabled={!feeds.length} onClick={() => setMode('feed')}>エサ{feeds.length ? '' : '（なし）'}</button>
+      <button role="tab" aria-selected={mode === 'feed'} disabled={!feeds.length} title={feeds.length ? undefined : '下の「エサ」で買えます'} onClick={() => setMode('feed')}>エサ{feeds.length ? '' : '（なし）'}</button>
     </div>
     {mode === 'premium' ? <>
       <div className="bulk-menus">{premiumMenus.map((m, i) => <button key={m.name} aria-pressed={menu === i} onClick={() => setMenu(i)}>

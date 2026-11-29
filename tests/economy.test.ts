@@ -569,3 +569,22 @@ test('ディープインパクト is 別格 in its pickup (fixed stats, 1%), and
   assert.ok(makeMarket(w).every(h => !names.has(h.name)), 'week ' + w);
  }
 });
+
+test('feed can be bought with money (not the riding-fee reserve) and then fed', async () => {
+ const { buyFeed, FEED_PRICES, feedHorse } = await import('../lib/gacha');
+ const base = { ...initialGame(), points: 2_000_000 };
+ assert.deepEqual(FEED_PRICES, { carrot: 200_000, oats: 600_000, royal: 5_000_000 });
+ const bought = buyFeed(base, 'carrot', 3);
+ assert.equal(bought.points, 2_000_000 - 600_000);
+ assert.equal(bought.items?.carrot, 3);
+ assert.equal(buyFeed(bought, 'carrot', 2).items?.carrot, 5);
+ assert.throws(() => buyFeed(base, 'royal', 1), /所持金/);
+ assert.throws(() => buyFeed(base, 'oats', 3, 500_000), /所持金/);
+ assert.throws(() => buyFeed(base, 'ticket-0', 1));
+ assert.throws(() => buyFeed(base, 'carrot', 0));
+ const tired = base.horses.find(h => h.fatigue > 0)!;
+ const fed = feedHorse(bought, 'carrot', tired.id);
+ assert.equal(fed.items?.carrot, 2);
+ assert.equal(fed.horses.find(h => h.id === tired.id)!.fatigue, Math.max(0, tired.fatigue - 25));
+ assert.equal(migrate(JSON.parse(serialize(bought))).items?.carrot, 3);
+});

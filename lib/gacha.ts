@@ -145,6 +145,23 @@ export function receiveItems(game: Game, items: ItemDef[]): Game {
   return { ...game, items: owned };
 }
 
+// ───────── エサ屋（お金で買う） ─────────
+/**
+ * エサの値段（1個）。にんじん 20万・オーツ麦 60万・秘伝の配合飼料 500万円。
+ * アイテムガチャ（1連50万・10連450万）より割高にして、ガチャの価値を残す（配合飼料は成長限界までしか伸びない）
+ */
+export const FEED_PRICES: Record<string, number> = { carrot: 200_000, oats: 600_000, royal: 5_000_000 };
+export const FEED_BUY_MAX = 99;
+/** エサを買う。reserved（騎乗手当の予約分）は使わない。買えないときは例外 */
+export function buyFeed(game: Game, itemId: string, count: number, reserved = 0): Game {
+  const item = itemOf(itemId), price = FEED_PRICES[itemId];
+  const n = Math.floor(count);
+  if (!item || item.kind !== 'feed' || !price) throw new Error('そのエサは売っていません。');
+  if (!(n >= 1 && n <= FEED_BUY_MAX)) throw new Error('数を選んでください（1〜' + FEED_BUY_MAX + '個）。');
+  if (game.points - reserved < price * n) throw new Error('所持金が足りません。');
+  return { ...game, points: game.points - price * n, items: addItem(game.items, itemId, n) };
+}
+
 /** エサを与えられない理由（与えられるときは空文字） */
 export function feedBlock(game: Game, itemId: string, horse: Horse | undefined): string {
   const item = itemOf(itemId);
