@@ -1028,3 +1028,69 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .pd-video{object-position:50% 58%}
 .pd-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .4s}
 .pd.ready .pd-canvas{opacity:1}
+
+/* ───────── まとめて有料調教・エサ ───────── */
+.bulk-open{width:100%}
+.bulk-care{gap:9px}
+.bulk-head{display:flex;align-items:center;justify-content:space-between}
+.bulk-tabs{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.bulk-tabs button{padding:8px;background:#fffdf8;color:var(--muted);font-weight:800;border:0}
+.bulk-tabs button[aria-selected=true]{background:var(--green);color:#fff}
+.bulk-menus{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bulk-menus button{display:grid;gap:2px;text-align:left;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:#fffdf8;color:var(--navy)}
+.bulk-menus button[aria-pressed=true]{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green);background:#eef6ea}
+.bulk-menus small{color:var(--muted);font-size:11px}
+.bulk-check{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+.bulk-pick{display:flex;align-items:center;gap:12px;font-weight:800;font-size:13px}
+.bulk-pick span{margin-right:auto}
+.bulk-list{list-style:none;margin:0;padding:0;display:grid;max-height:min(46dvh,380px);overflow:auto;border:1px solid var(--line);border-radius:9px}
+.bulk-list li+li{border-top:1px solid var(--line)}
+.bulk-list label{display:flex;align-items:center;gap:8px;padding:8px 10px;min-height:44px}
+.bulk-list .bulk-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:750}
+.bulk-list small{color:var(--muted);font-size:11px;text-align:right}
+.bulk-list li.on{background:#f3f8ef}
+.bulk-list li.skip small{color:#a32632;font-weight:750}
+.bulk-list .rk{display:inline-block;min-width:30px;margin-right:5px;font-size:10px;text-align:center;border-radius:4px;padding:1px 3px;color:#fff;background:#7b8a83}
+.bulk-list .rk.r1{background:#3a73c4}.bulk-list .rk.r2{background:#b8862a}
+.bulk-total{display:grid;gap:8px;padding-top:2px}
+.bulk-total p{font-size:13px}
+
+/* ───────── 厩舎の拡張 ───────── */
+.stable-expand{flex-direction:column;gap:0;line-height:1.25}
+.stable-expand small{font-size:10px;font-weight:700;color:var(--muted)}
+.count.over{background:#fbe2e2;color:#a32632}
+.over-cap{font-size:12px;font-weight:750}
+
+/* ───────── ガチャ結果からの売却 ───────── */
+.gacha-summary li{padding-right:6px}
+.gacha-summary li>span{flex:1;min-width:0}
+.gacha-summary li.sold{opacity:.55}
+.gacha-sell{min-height:34px;padding:4px 9px;font-size:11px;color:#f4d086;border:1px solid #f4d08680;background:transparent;flex:none;white-space:nowrap}
+.gacha-sell b{font-weight:850}
+.gacha-sold{flex:none;font-size:11px;font-weight:800;color:#c9c0ad;padding:0 6px}
+.gacha-sale-row{display:flex;justify-content:center;margin-top:8px}
+.gacha-over{margin:4px 13px 0;padding:7px 9px;border-radius:6px;background:#5a2326;color:#ffd9d3;font-size:12px;font-weight:750}
+.gacha-actions .button small{display:block;font-size:10px;font-weight:700}
+.gacha-actions .button.outline{flex-direction:column;gap:0;color:#f4d086;border-color:#f4d08680;background:transparent}
+
+/* ───────── 自分の馬が出るレース ───────── */
+.own-band{display:flex;align-items:center;gap:7px;margin:-15px -15px 2px;padding:8px 12px;background:linear-gradient(90deg,#e53935,#c62828);color:#fff;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;min-width:0}
+.own-band b{font-size:11px;font-weight:900;letter-spacing:.04em;background:#fff;color:#c62828;border-radius:4px;padding:2px 6px;flex:none}
+.own-band i{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px;font-style:normal;font-weight:900;font-size:13px;flex:none;border:1px solid #ffffff90}
+.own-band strong{flex:1 1 auto;font-size:14px;min-width:4.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.own-band small{flex:0 1 auto;min-width:0;max-width:42%;font-size:11px;opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.schedule.mine{box-shadow:0 0 0 2px #e53935,0 6px 16px #c6282822}
+.own-band.inline{margin:0;border-radius:8px}
+.rt .rt-row.own,.rt .runner:has(.rt-tag.mine){background:#ffefc7;box-shadow:inset 5px 0 0 #e53935}
+.race-mine{left:9px;top:36px;display:flex;align-items:center;gap:5px;font-size:11px;font-weight:800;background:#b3222bd0;padding:3px 7px 3px 4px;border-radius:3px;text-shadow:none}
+.race-mine b{font-size:9px;background:#fff;color:#b3222b;border-radius:2px;padding:1px 4px}
+.race-mine .race-cap{width:18px;height:18px;font-size:10px}
+.race-mine span{max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.race-mine em{font-style:normal;color:#ffe39a}
+.race-running-order>div>span.mine .race-cap{box-shadow:0 0 0 2px #fff,0 0 0 4px #e53935}
+.race-standings span.mine,.race-feature span.mine{color:#ffd56b}
+
+/* ───────── 下のタブ（6つ） ───────── */
+.bottom>div{grid-template-columns:repeat(6,1fr)}
+.bottom button span{white-space:nowrap;letter-spacing:-.02em}
+.nav-badge{position:absolute;top:5px;left:calc(50% + 7px);width:16px;height:16px;border-radius:50%;background:#e8281f;color:#fff;border:2px solid #fff;font-style:normal;font-weight:900;font-size:10px;display:grid;place-items:center;line-height:1}

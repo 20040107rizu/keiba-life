@@ -186,6 +186,9 @@ export function RaceCanvasFallback({result,onFinish,initialRaceTime,audioMode='b
  const deciding=program.closeFinish&&crossed&&frame.actual<program.finish+1.5;
  const spread=frame.shot==='tele'||frame.shot==='finish'||replay?1:frame.shot==='corner'?0.55:0;
  const visibleOrder=started?board:[...board].sort((a,b)=>a.number-b.number);
+ // 自分の馬：いま何番手か（中継の右上に小さく出す）
+ const mine=board.find(e=>e.owned);
+ const minePlace=mine?board.indexOf(mine)+1:0;
  const finishVisible=crossed&&!replay;
  const winner=result.order[0];
  const margin=result.margins[1];
@@ -198,6 +201,7 @@ export function RaceCanvasFallback({result,onFinish,initialRaceTime,audioMode='b
   <div className="race-scene broadcast-picture" data-shot={frame.shot}>
    <canvas ref={canvas} width={760} height={850} aria-label={result.race.title+'のレース映像'} role="img"/>
    <div className="race-hud race-shot"><i/>{status}</div>
+   {mine&&<div className="race-hud race-mine"><b>自分の馬</b><Cap entry={mine}/><span>{mine.horse.name}</span>{started&&<em>{minePlace}{finalOrder?'着':'番手'}</em>}</div>}
    {started&&<div className="race-hud race-clock">{showLap?clockText(playback.lap!)+' / 1000m':clockText(clock)}</div>}
    {finishVisible&&frame.actual<program.finish+0.34&&<div className="race-flash" aria-hidden="true"/>}
    {finishVisible&&winner&&<div className="race-winner">
@@ -222,12 +226,12 @@ export function RaceCanvasFallback({result,onFinish,initialRaceTime,audioMode='b
    <div className="race-commentary"><b>実況</b><p>{voice.caption(elapsed-startAt)??program.subtitle(elapsed,frame.shot)}</p></div>
    <div className="race-running-order">
     <span>{finalOrder?'着順':started?'通過順':'馬番'}</span>
-    <div>{visibleOrder.map(e=><span key={e.number} title={e.horse.name} aria-label={e.number+'番 '+e.horse.name}><Cap entry={e}/></span>)}</div>
+    <div>{visibleOrder.map(e=><span key={e.number} className={e.owned?'mine':undefined} title={e.horse.name} aria-label={e.number+'番 '+e.horse.name+(e.owned?'（自分の馬）':'')}><Cap entry={e}/></span>)}</div>
    </div>
    <div className="race-standings" aria-label={finalOrder?'上位着順':'先頭集団'}>
     {top.map((entry,i)=><div key={entry.number}>
      <small>{started?(i+1)+(finalOrder?'着':'番手'):'注目'}</small><Cap entry={entry}/>
-     <span>{entry.horse.name}{entry.owned?' ★':''}</span>
+     <span className={entry.owned?'mine':undefined}>{entry.horse.name}{entry.owned?' ★':''}</span>
      <em>単勝 {result.winOdds?.[entry.number-1]?.toFixed(1)??'—'}</em>
     </div>)}
    </div>

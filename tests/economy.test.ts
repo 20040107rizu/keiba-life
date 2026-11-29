@@ -31,7 +31,7 @@ test('v3 converts nested money exactly once and preserves identity, condition an
  assert.equal(migrated.horses[0].name, horse.name);
  assert.equal(migrated.horses[0].rarity, horse.rarity);
  assert.deepEqual(migrated.report, ['賞金 54,000円']);
- assert.equal(migrated.stableCap, 10);
+ assert.equal(migrated.stableCap, 50);
  assert.equal(migrated.tutorialDone, true);
  assert.deepEqual(migrate(JSON.parse(serialize(migrated))), migrate(JSON.parse(serialize(migrate(JSON.parse(serialize(migrated)))))));
 });
@@ -54,8 +54,9 @@ test('race prize shares, fees, jockeys and league winnings use the same race', (
  assert.equal(registrationFee(races.find(r=>r.title==='1勝クラス（東京）')!),82_000);
  assert.equal(prizeFor(races.find(r=>r.title==='有馬記念')!,0),500_000_000);
  assert.equal(formatYen(120_000_000,true),'1.2億円');
- assert.equal(expansionPrice(10),5_000_000);
- assert.equal(expansionPrice(12),8_000_000);
+ assert.equal(expansionPrice(50),30_000_000);
+ assert.equal(expansionPrice(60),50_000_000);
+ assert.equal(expansionPrice(90),180_000_000);
 });
 
 test('weekly boarding has a zero floor and three-year-olds have two calendar seasons at age 3', () => {
@@ -435,4 +436,76 @@ test('presale tickets: bought the week before, settled once in the race week wit
  const skippedPlain = advance({ ...base, cards: {} }, 2, base.horses[0].id, seeded('skip'));
  assert.equal(skipped.cards[key], undefined);
  assert.equal(skipped.points - skippedPlain.points, 0);
+});
+
+test('stable capacity starts at 50, expands by 10 up to 100, and old saves keep every horse', async () => {
+ const { DEFAULT_STABLE_CAP, MAX_STABLE_CAP, expandedCap, EXPANSION_PRICES } = await import('../lib/economy');
+ assert.equal(initialGame().stableCap, DEFAULT_STABLE_CAP);
+ assert.equal(DEFAULT_STABLE_CAP, 50);
+ assert.deepEqual([50, 60, 70, 80, 90].map(expandedCap), [60, 70, 80, 90, 100]);
+ assert.equal(expandedCap(100), MAX_STABLE_CAP);
+ assert.deepEqual(EXPANSION_PRICES, [30_000_000, 50_000_000, 80_000_000, 120_000_000, 180_000_000]);
+ const base = initialGame();
+ // 上限10・30の古いセーブは50へ、拡張済み（70）はそのまま、範囲外は100まで
+ assert.equal(migrate({ version: 6, game: { ...base, stableCap: 10 } }).stableCap, 50);
+ assert.equal(migrate({ version: 6, game: { ...base, stableCap: 30 } }).stableCap, 50);
+ assert.equal(migrate({ version: 6, game: { ...base, stableCap: 70 } }).stableCap, 70);
+ assert.equal(migrate({ version: 6, game: { ...base, stableCap: 999 } }).stableCap, 100);
+ // 上限を超えて持っている馬は消さない
+ const many = Array.from({ length: 55 }, (_, i) => ({ ...base.horses[0], id: 'h' + i }));
+ assert.equal(migrate({ version: 6, game: { ...base, horses: many } }).horses.length, 55);
+});
+
+test('bulk premium training uses tickets first, skips tired / injured / unaffordable horses, and bulk feed stops at the stock', async () => {
+ const { planBulkPremium, applyBulkPremium, planBulkFeed, applyBulkFeed, PREMIUM_FATIGUE_LIMIT } = await import('../lib/bulk');
+ const base = initialGame();
+ const horses = Array.from({ length: 6 }, (_, i) => ({ ...base.horses[0], id: 'b' + i, name: '馬' + i, fatigue: 10, injury: 0 }));
+ horses[1] = { ...horses[1], injury: 3 };
+ horses[2] = { ...horses[2], fatigue: PREMIUM_FATIGUE_LIMIT };
+ const price = premiumMenus[0].price;
+ const game = { ...base, horses, points: price * 2 + 1, items: { [ 'ticket-0' ]: 1 } };
+ const ids = horses.map(h => h.id);
+ const plan = planBulkPremium(game, ids, 0, true, 0);
+ // 6頭中：ケガ1・疲労1を除外、券1枚＋お金2頭分、残り1頭は所持金不足
+ assert.deepEqual(plan.targets.map(t => t.ticket), [true, false, false]);
+ assert.equal(plan.ticketsUsed, 1);
+ assert.equal(plan.cost, price * 2);
+ assert.deepEqual(plan.skipped.map(s => s.reason), ['ケガで休養中', '疲労' + PREMIUM_FATIGUE_LIMIT + '%（' + PREMIUM_FATIGUE_LIMIT + '%以上は除外）', '所持金不足']);
+ const { game: booked } = applyBulkPremium(game, ids, 0, true, 0);
+ assert.equal(booked.points, 1);
+ assert.equal(booked.items?.['ticket-0'] ?? 0, 0);
+ assert.equal(Object.keys(booked.premium ?? {}).length, 3);
+ assert.equal(migrate(JSON.parse(serialize(booked))).premium!['b0'], 0);
+ // 券を使わないときはお金だけ（2頭）
+ assert.equal(planBulkPremium(game, ids, 0, false, 0).targets.length, 2);
+ // 乗り役の手当（reserved）は使わない
+ assert.equal(planBulkPremium(game, ids, 0, false, price).targets.length, 1);
+
+ // エサ：にんじんは疲れていない馬に効かない・持っている数まで
+ const tired = horses.map((h, i) => ({ ...h, fatigue: i === 0 ? 0 : 30 }));
+ const fg = { ...base, horses: tired, items: { carrot: 3 } };
+ const feed = planBulkFeed(fg, tired.map(h => h.id), 'carrot');
+ assert.equal(feed.targets.length, 3);
+ assert.equal(feed.left, 0);
+ assert.ok(feed.skipped.some(s => s.id === 'b0' && s.reason.includes('疲れていません')));
+ assert.ok(feed.skipped.some(s => s.reason.includes('足りません')));
+ const fed = applyBulkFeed(fg, tired.map(h => h.id), 'carrot').game;
+ assert.equal(fed.items?.carrot ?? 0, 0);
+ assert.equal(fed.horses.filter(h => h.fatigue === 5).length, 3);
+});
+
+test('gacha results can be sold one by one or together at the normal sale price', async () => {
+ const { saleQuote, sellHorses } = await import('../lib/horse-sale');
+ const base = initialGame();
+ const fresh = [0, 0, 1].map((r, i) => ({ ...base.horses[0], id: 'g' + i, rarity: r, purchasePrice: 3_000_000 }));
+ const game = { ...base, horses: [...base.horses, ...fresh] };
+ const quotes = fresh.map(h => saleQuote(game, h).price);
+ quotes.forEach(q => assert.ok(q > 0 && q <= 3_000_000 * 0.78 + 1));
+ const rs = fresh.filter(h => h.rarity === 0).map(h => h.id);
+ const { game: after, total, sold } = sellHorses(game, [...rs, 'missing']);
+ assert.deepEqual(sold, rs);
+ assert.equal(total, quotes[0] + quotes[1]);
+ assert.equal(after.points, game.points + total);
+ assert.equal(after.horses.length, game.horses.length - 2);
+ assert.equal(after.soldHorses.length, 2);
 });

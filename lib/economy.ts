@@ -5,9 +5,16 @@ export const LOAN_AMOUNT = 10_000_000;
 export const LOAN_REPAY_RATE = 0.2;
 export const RELIEF_COOLDOWN = 8;
 export const YEN_PER_POINT = 3000;
-export const DEFAULT_STABLE_CAP = 10;
-export const MAX_STABLE_CAP = 30;
-export const expansionPrice = (cap: number) => 5_000_000 + Math.max(0, Math.floor((cap - 10) / 2)) * 3_000_000;
+/** 厩舎の上限：最初は50頭（以前のセーブも50頭に引き上げ）。10頭ずつ拡張でき、最大100頭 */
+export const DEFAULT_STABLE_CAP = 50;
+export const MAX_STABLE_CAP = 100;
+export const STABLE_STEP = 10;
+/** 拡張の価格（段階ごとに上がる）：50→60 3,000万・60→70 5,000万・70→80 8,000万・80→90 1.2億・90→100 1.8億円 */
+export const EXPANSION_PRICES = [30_000_000, 50_000_000, 80_000_000, 120_000_000, 180_000_000];
+export const expansionPrice = (cap: number) =>
+  EXPANSION_PRICES[Math.min(EXPANSION_PRICES.length - 1, Math.max(0, Math.floor((cap - DEFAULT_STABLE_CAP) / STABLE_STEP)))];
+/** 拡張後の上限 */
+export const expandedCap = (cap: number) => Math.min(MAX_STABLE_CAP, cap + STABLE_STEP);
 export const gachaPrice = (count: number) => count === 10 ? 27_000_000 : 3_000_000;
 /** 繁殖馬ガチャ（配合の親になる引退馬）：1連 500万・10連 4,500万円 */
 export const breederGachaPrice = (count: number) => count === 10 ? 45_000_000 : 5_000_000;

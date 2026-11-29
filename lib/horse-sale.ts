@@ -50,3 +50,21 @@ export function sellHorse(game: Game, horseId: string) {
   soldHorses: [...game.soldHorses, { horse, time: game.time, price }],
  };
 }
+
+/** まとめて売却（ガチャ結果画面の「Rをまとめて売却」など）。売れない馬は飛ばす */
+export function sellHorses(game: Game, ids: string[]) {
+ let next = game;
+ let total = 0;
+ const sold: string[] = [];
+ for (const id of ids) {
+  const horse = next.horses.find(h => h.id === id);
+  if (!horse) continue;
+  try {
+   const price = saleQuote(next, horse).price;
+   next = sellHorse(next, id);
+   total += price;
+   sold.push(id);
+  } catch { /* 売れない馬（引退馬・受胎中など）は飛ばす */ }
+ }
+ return { game: next, total, sold };
+}

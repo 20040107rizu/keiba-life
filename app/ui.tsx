@@ -23,3 +23,9 @@ export function RankBadge({horse}:{horse:Horse}) {
  const rank=['R','SR','SSR'][horse.rarity]??'R';
  return <span className={'rarity-badge rarity-'+rank.toLowerCase()}>{rank}</span>;
 }
+
+/** 自分の馬が出るレースの帯：「自分の馬 出走」と馬番（枠の色）・馬名・騎手 */
+export function OwnBand({ entry, name, jockey, inline }: { entry: { number: number; frame?: number }; name: string; jockey?: string; inline?: boolean }) {
+  const f = ((entry.frame || entry.number) - 1) % 8;
+  return <div className={'own-band' + (inline ? ' inline' : '')}><b>自分の馬 出走</b><i style={{ background: rail[f], color: f === 0 || f === 4 ? '#141f2a' : '#fff' }}>{entry.number}</i><strong>{name}</strong>{jockey && <small>{jockey}</small>}</div>;
+}

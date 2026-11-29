@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { rarity, stats, styles, type Horse } from '../lib/game';
 import { appearanceOf, HorsePortrait } from './horse-art';
 import { breederRole } from '../lib/gacha';
+import { formatYen } from '../lib/economy';
+
+/** 結果画面での売却：price は今の売却額（売却済み・売れない馬は null）。over は厩舎の上限を超えている頭数 */
+export type GachaSale = { price: (h: Horse) => number | null; sell: (ids: string[]) => void; over: number };
 
 const durations = [600, 650, 450, 560];
 const confetti = Array.from({ length: 24 }, (_, i) => ({
@@ -13,7 +17,7 @@ const confetti = Array.from({ length: 24 }, (_, i) => ({
  transform: 'rotate(' + i*31 + 'deg)',
 }));
 
-export function Gacha({ horses, onClose, title = '新馬ガチャ', breeder = false }: { horses: Horse[]; onClose: () => void; title?: string; breeder?: boolean }) {
+export function Gacha({ horses, onClose, title = '新馬ガチャ', breeder = false, sale }: { horses: Horse[]; onClose: () => void; title?: string; breeder?: boolean; sale?: GachaSale }) {
  const dialog = useRef<HTMLDialogElement>(null);
  const audio = useRef<AudioContext | null>(null);
  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -82,6 +86,23 @@ export function Gacha({ horses, onClose, title = '新馬ガチャ', breeder = fa
  }
 
  function clearHold() { clearTimeout(hold.current); }
+ function sellOne(h: Horse) {
+  const price = sale?.price(h);
+  if (!sale || price == null) return;
+  if (window.confirm(h.name + '（' + rarity[h.rarity] + '）を ' + formatYen(price) + ' で売却しますか？')) sale.sell([h.id]);
+ }
+ const rs = sale ? horses.filter(h => h.rarity === 0 && sale.price(h) != null) : [];
+ const rTotal = rs.reduce((t, h) => t + (sale?.price(h) ?? 0), 0);
+ function sellRs() {
+  if (!sale || !rs.length) return;
+  if (window.confirm('Rの' + rs.length + '頭をまとめて ' + formatYen(rTotal) + ' で売却しますか？')) sale.sell(rs.map(h => h.id));
+ }
+ const saleButton = (h: Horse) => {
+  if (!sale) return null;
+  const price = sale.price(h);
+  return price == null ? <span className="gacha-sold">売却済み</span>
+   : <button className="button outline gacha-sell" onClick={() => sellOne(h)}>売却 <b>{formatYen(price, true)}</b></button>;
+ };
  function skip() { clearHold(); setIndex(horses.length); }
  function advance() {
   if (stage < 4) { setStage(4); return; }
@@ -110,11 +131,13 @@ export function Gacha({ horses, onClose, title = '新馬ガチャ', breeder = fa
    {stage === 4 && <div className="gacha-result" aria-live="polite">
     <p>{breeder ? breederRole(horse) + ' · ' + horse.age + '歳 · ' : horse.sex + ' · '}{appearanceOf(horse).coat[0]} · {styles[horse.style]}</p>
     <dl>{stats.map((label,i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
+    {sale && <div className="gacha-sale-row">{saleButton(horse)}</div>}
    </div>}
    <footer className="gacha-actions"><button className="button outline" onClick={skip}>スキップ</button><button className="button gold-button" onClick={advance}>{stage < 4 ? '登場を見る' : index + 1 < horses.length ? '次の馬へ' : '結果を見る'}</button></footer>
   </> : <>
-   <ul className="gacha-summary">{horses.map(h => <li key={h.id}><HorsePortrait horse={h}/><span><b className={'gacha-label-'+h.rarity}>{rarity[h.rarity]}</b> {h.name}{breeder ? '（' + breederRole(h) + '）' : ''}<small>{stats.slice(0,2).map((label,i)=>label+' '+h.values[i]).join(' · ')} · 根性 {h.values[4]}</small></span></li>)}</ul>
-   <footer className="gacha-actions"><button className="button gold-button" onClick={onClose}>{breeder ? '配合へ' : '厩舎へ'}</button></footer>
+   {sale && sale.over > 0 && <p className="gacha-over">厩舎の上限を{sale.over}頭超えています。ここで売却するか、厩舎を拡張してください。</p>}
+   <ul className="gacha-summary">{horses.map(h => <li key={h.id} className={sale && sale.price(h) == null ? 'sold' : ''}><HorsePortrait horse={h}/><span><b className={'gacha-label-'+h.rarity}>{rarity[h.rarity]}</b> {h.name}{breeder ? '（' + breederRole(h) + '）' : ''}<small>{stats.slice(0,2).map((label,i)=>label+' '+h.values[i]).join(' · ')} · 根性 {h.values[4]}</small></span>{saleButton(h)}</li>)}</ul>
+   <footer className="gacha-actions">{rs.length > 1 && <button className="button outline" onClick={sellRs}>Rをまとめて売却<small>{rs.length}頭 · {formatYen(rTotal, true)}</small></button>}<button className="button gold-button" onClick={onClose}>{breeder ? '配合へ' : '厩舎へ'}</button></footer>
   </>}
  </dialog>;
 }
