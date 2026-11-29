@@ -33,6 +33,26 @@ const pickupCoat: Record<string, number> = {
   'ディープインパクト': 0, 'オルフェーヴル': 3, 'キタサンブラック': 0, 'アーモンドアイ': 0, 'イクイノックス': 2, 'シンボリルドルフ': 0,
   'ナリタブライアン': 1, 'オグリキャップ': 4, 'ウオッカ': 0, 'ジェンティルドンナ': 0, 'コントレイル': 2, 'ドウデュース': 0,
 };
+/** 成長限界がSSS（1150以上）になってよい能力の数（別格のディープ以外のピックアップ馬） */
+export const PICKUP_SSS_MAX = 4;
+const SSS_CEILING = 1150;
+/**
+ * ピックアップ馬の成長限界を、SSS（1150以上）が最大4つになるように整える。
+ * 高い順に4つを残し、残りは 1100〜1145 の SS に下げる（期間ごとに決まった値・同じ値に揃えない）
+ */
+export function capPickupCeiling(potential: number[], values: number[], id: string) {
+  const high = potential.map((p, i) => [p, i] as const).filter(([p]) => p >= SSS_CEILING)
+    .sort((a, b) => b[0] - a[0] || values[b[1]] - values[a[1]] || a[1] - b[1]);
+  if (high.length <= PICKUP_SSS_MAX) return [...potential];
+  const random = seeded(id + '-cap'), out = [...potential], used = new Set<number>();
+  for (const [, i] of high.slice(PICKUP_SSS_MAX)) {
+    let v = 1100 + Math.floor(random() * 46);
+    while (used.has(v)) v = v >= 1145 ? 1100 : v + 1;
+    used.add(v);
+    out[i] = Math.max(values[i], Math.min(SSS_CEILING - 5, v));
+  }
+  return out;
+}
 /**
  * 今のピックアップ馬（4週ごとにSSRの馬名を3頭ずつ順番に入れ替え）。
  * 能力は期間ごとに固定で、引いた馬もこの能力で入厩する
@@ -47,7 +67,8 @@ export function pickupFor(time: number) {
     const rolled = Math.floor(random() * 6), blaze = Math.floor(random() * 4);
     const special = SPECIAL_PICKUPS[base.name];
     const fixed = special ? { values: [...special.values], potential: [...special.potential], apt: [...special.apt], style: special.style, growth: special.growth } : {};
-    return { ...base, ...fixed, sex: pickupSex[base.name] ?? '牡', appearance: { coat: pickupCoat[base.name] ?? (rolled === 5 ? 0 : rolled), blaze } };
+    const capped = special ? {} : { potential: capPickupCeiling(base.potential, base.values, id) };
+    return { ...base, ...capped, ...fixed, sex: pickupSex[base.name] ?? '牡', appearance: { coat: pickupCoat[base.name] ?? (rolled === 5 ? 0 : rolled), blaze } };
   });
   const endsAt = (period + 1) * PICKUP_WEEKS + 1;
   return { horses, period, endsAt, weeksLeft: endsAt - Math.max(1, time) };

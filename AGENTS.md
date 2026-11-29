@@ -154,3 +154,8 @@ npm run dev         # http://localhost:3000
 - `app/race3d/tickets.tsx`：的中圏内（`hits`）が 700ms（`SETTLE_MS`）変わらなければ `shown` に反映し、圏内の券を先頭に並べる（FLIP アニメ＋ `scrollTo(0)`）。ラベル「的中圏内」も `shown` を使うので並びと一致。見出しに「的中圏内 N」／終了後は「的中 N」。
 - 結果画面の払戻は `app/result-money.tsx` ＋ `lib/payouts.ts`：`ticketSummary(result)`（券ごとの払戻・倍率と合計）、`officialPayouts(result)`（8券種の当たり目と確定倍率。runRace と同じ `makeOdds`・`winningCombos` で計算し、テストで実際の払戻と一致を確認）。セーブの形は変えない（結果から毎回計算）。
 - シーズンオフのホーム写真は `.rd-hero-pic{background-position:95% 45%}`、アニメは `rdpan-right`（拡大のみ）。
+
+## ピックアップ馬の成長限界の上限（v16.11）
+- ディープインパクト（`SPECIAL_PICKUPS`、別格）以外のピックアップ馬は、成長限界がSSS（1150以上）の能力を最大4つ（`PICKUP_SSS_MAX`）にする：`capPickupCeiling(potential, values, id)`（lib/gacha.ts）。高い順に4つを残し（同じ値なら今の能力が高い方）、残りは期間ごとの種（`id + '-cap'`）で 1100〜1145 の別々の値に下げる。ほかの乱数（能力・毛色）は変わらない。
+- 新馬ガチャのSSR・繁殖・セリは対象外（ユーザーの指示）。参考：新馬ガチャのSSRは成長限界SSSが5つ 約25%・6つ 約8%。
+- セーブ済みの馬はそのまま（成長限界はセーブに保存済み）。

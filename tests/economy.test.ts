@@ -618,3 +618,31 @@ test('result screen money: official payouts match what runRace actually paid, to
  assert.equal(ticketSummary(none).stake, 0);
  assert.equal(officialPayouts(none).length, 8);
 });
+
+test('pickup horses other than ディープインパクト have at most 4 SSS (1150+) growth ceilings; Deep keeps all 6', async () => {
+ const { pickupFor, drawPickup, capPickupCeiling, PICKUP_SSS_MAX, PICKUP_WEEKS, SPECIAL_PICKUPS } = await import('../lib/gacha');
+ assert.equal(PICKUP_SSS_MAX, 4);
+ let capped = 0;
+ for (let period = 0; period < 600; period++) {
+  const time = period * PICKUP_WEEKS + 1;
+  const { horses } = pickupFor(time);
+  assert.deepEqual(pickupFor(time).horses.map(h => h.potential), horses.map(h => h.potential), 'deterministic per period');
+  horses.forEach((h, k) => {
+   if (h.name === 'ディープインパクト') { assert.deepEqual(h.potential, SPECIAL_PICKUPS['ディープインパクト'].potential); return; }
+   const high = h.potential.filter(p => p >= 1150).length;
+   assert.ok(high <= 4, h.name + ' period ' + period + ': ' + h.potential.join(','));
+   h.potential.forEach((p, i) => assert.ok(p >= h.values[i], 'ceiling below current value'));
+   const lowered = h.potential.filter(p => p >= 1100 && p < 1150);
+   if (high === 4 && lowered.length >= 2) capped++;
+   // 引いた馬も表示と同じ成長限界
+   if (k === 0 && period % 50 === 0) assert.deepEqual(drawPickup(1, time, 0, () => 0)[0].potential, h.potential);
+  });
+ }
+ assert.ok(capped > 0, 'some pickups were actually capped');
+ // 高い順に4つを残し、残りは 1100〜1145 の別々の値
+ const out = capPickupCeiling([1200, 1190, 1180, 1170, 1160, 1155], [700, 700, 700, 700, 700, 700], 'pickup-x');
+ assert.deepEqual(out.slice(0, 4), [1200, 1190, 1180, 1170]);
+ assert.ok(out.slice(4).every(p => p >= 1100 && p <= 1145));
+ assert.notEqual(out[4], out[5]);
+ assert.deepEqual(capPickupCeiling([1200, 1100, 1180, 1170, 1160, 900], [700, 700, 700, 700, 700, 700], 'pickup-y'), [1200, 1100, 1180, 1170, 1160, 900]);
+});
