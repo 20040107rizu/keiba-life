@@ -474,7 +474,7 @@ export default function Page(){
    setItemResult(got);
    return;
   }
-  const drawn=kind==='breeder'?drawBreeders(current,countToDraw):kind==='pickup'?drawPickup(countToDraw,current.time,pick):drawHorses(countToDraw);
+  const drawn=kind==='breeder'?drawBreeders(current,countToDraw):kind==='pickup'?drawPickup(countToDraw,current.time,pick):drawHorses(countToDraw,current.time);
   const horses=drawn.map(h=>({...h,purchasePrice:price/countToDraw,ageDue:current.time+HORSE_AGE_WEEKS}));
   gachaPending.current=true;
   commit({...current,points:current.points-price,horses:[...current.horses,...horses]});

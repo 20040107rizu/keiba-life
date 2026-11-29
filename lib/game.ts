@@ -167,14 +167,26 @@ export const GACHA_RATES = { ssr: 0.03, sr: 0.22 };
 export const gachaBase = (quality: number) => 420 + quality * 110;
 export const GACHA_CEILING_BONUS = 80;
 
+// ───────── ピックアップ中の馬名（そのピックアップガチャでしか出さない） ─────────
+/** ピックアップの入れ替え間隔（週）と同時にピックアップする頭数（lib/gacha.ts から再エクスポート） */
+export const PICKUP_WEEKS = 4;
+export const PICKUP_COUNT = 3;
+export const pickupPeriod = (time: number) => Math.floor((Math.max(1, time) - 1) / PICKUP_WEEKS);
+/** その週にピックアップされている3頭の馬名（SSRの馬名を3頭ずつ順番に） */
+export function pickupNames(time: number): string[] {
+  const names = horseNames[2], period = pickupPeriod(time);
+  return Array.from({ length: PICKUP_COUNT }, (_, k) => names[(period * PICKUP_COUNT + k) % names.length]);
+}
+
 export function makeMarket(time: number) {
   const random = seeded('market-' + time);
   const qualities = [0, random() < 0.35 ? 1 : 0, random() < MARKET_SSR_RATE ? 2 : 1];
-  const used = new Set<string>();
+  // ピックアップ中の馬はセリにも出さない
+  const used = new Set<string>(pickupNames(time));
   return qualities.map((quality, i) => {
     const names = horseNames[quality];
     let index = (time + i + 3) % names.length;
-    while (used.has(names[index]) && used.size < names.length) index = (index + 1) % names.length;
+    for (let n = 0; used.has(names[index]) && n < names.length; n++) index = (index + 1) % names.length;
     used.add(names[index]);
     return makeHorse('market-' + time + '-' + i, names[index], quality, marketBase(quality), random);
   });
@@ -183,19 +195,23 @@ export function makeMarket(time: number) {
 export const marketPrices = [2_000_000, 5_000_000, 15_000_000];
 
 /** ガチャ産の馬をランク指定で1頭作る（exclude の馬名は避ける） */
-export function gachaHorse(quality: number, exclude?: string): Horse {
-  const names = horseNames[quality].filter(n => n !== exclude);
+export function gachaHorse(quality: number, exclude?: string | Iterable<string>): Horse {
+  const skip = new Set(typeof exclude === 'string' ? [exclude] : exclude ?? []);
+  const left = horseNames[quality].filter(n => !skip.has(n));
+  const names = left.length ? left : horseNames[quality];
   return makeHorse(crypto.randomUUID(), names[Math.floor(Math.random() * names.length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
 }
-export function drawHorse(minQuality = 0): Horse {
+export function drawHorse(minQuality = 0, exclude?: Iterable<string>): Horse {
   const roll = Math.random();
-  return gachaHorse(Math.max(minQuality, roll < GACHA_RATES.ssr ? 2 : roll < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0));
+  return gachaHorse(Math.max(minQuality, roll < GACHA_RATES.ssr ? 2 : roll < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0), exclude);
 }
 
 /** ガチャを引く。10連はSR以上が最低1頭（全部Rだった場合、最後の1頭をSR以上で引き直す） */
-export function drawHorses(count: number): Horse[] {
-  const horses = Array.from({ length: count }, () => drawHorse());
-  if (count >= 10 && horses.every(h => h.rarity === 0)) horses[count - 1] = drawHorse(1);
+export function drawHorses(count: number, time?: number): Horse[] {
+  // 新馬ガチャのSSRには、いまピックアップ中の3頭は出さない（そのピックアップガチャでしか出ない）
+  const exclude = time === undefined ? [] : pickupNames(time);
+  const horses = Array.from({ length: count }, () => drawHorse(0, exclude));
+  if (count >= 10 && horses.every(h => h.rarity === 0)) horses[count - 1] = drawHorse(1, exclude);
   return horses;
 }
 

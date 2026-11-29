@@ -1,7 +1,7 @@
 // lib/gacha.ts
 // ガチャの種類：新馬ガチャ（game.ts の drawHorses）・ピックアップガチャ（3頭それぞれ別のガチャ）・繁殖馬ガチャ・アイテムガチャ
 import { BROODMARE_MAX_AGE } from './breeding';
-import { GACHA_CEILING_BONUS, GACHA_RATES, HORSE_AGE_WEEKS, STAT_MAX, addItem, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, type Game, type Horse } from './game';
+import { GACHA_CEILING_BONUS, GACHA_RATES, HORSE_AGE_WEEKS, PICKUP_COUNT, PICKUP_WEEKS, STAT_MAX, addItem, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, pickupNames, pickupPeriod, type Game, type Horse } from './game';
 import { clamp, seeded } from './random';
 import { horseNames } from './roster';
 
@@ -9,12 +9,22 @@ const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? cry
 const rollRarity = (random: () => number, ssr: number, sr: number) => { const r = random(); return r < ssr ? 2 : r < ssr + sr ? 1 : 0; };
 
 // ───────── ピックアップガチャ（1頭ごとに別のガチャ） ─────────
-/** ピックアップの入れ替え間隔（週） */
-export const PICKUP_WEEKS = 4;
-/** 同時にピックアップする頭数 */
-export const PICKUP_COUNT = 3;
+export { PICKUP_COUNT, PICKUP_WEEKS, pickupNames };
 /** ピックアップは1頭ごとに別のガチャ：その馬 2%・ほかのSSR 1%（SSR合計は通常と同じ3%）・SR 22%・R 75% */
 export const PICKUP_RATES = { pick: 0.02, ssr: GACHA_RATES.ssr - 0.02, sr: GACHA_RATES.sr };
+/**
+ * 別格の馬：ピックアップされたときは決まった能力で、排出率は1%（ほかのSSR 2%、SSR合計は3%のまま）。
+ * 能力の順は [スピード, スタミナ, パワー, 瞬発力, 根性, 賢さ]、適性は [短距離, マイル, 中距離, 長距離, 芝, ダート]
+ */
+export const SPECIAL_PICKUPS: Record<string, { values: number[]; potential: number[]; apt: number[]; style: number; growth: number; rate: number }> = {
+  'ディープインパクト': { values: [820, 780, 740, 880, 760, 760], potential: [1200, 1180, 1160, 1200, 1170, 1160], apt: [3, 6, 7, 7, 7, 2], style: 3, growth: 1, rate: 0.01 },
+};
+export const isSpecialPickup = (name: string) => !!SPECIAL_PICKUPS[name];
+/** そのピックアップ馬のガチャの排出率（ピックアップ馬・ほかのSSR・SR・R） */
+export function pickupRates(name: string) {
+  const pick = SPECIAL_PICKUPS[name]?.rate ?? PICKUP_RATES.pick;
+  return { pick, ssr: GACHA_RATES.ssr - pick, sr: GACHA_RATES.sr, r: 1 - GACHA_RATES.ssr - GACHA_RATES.sr };
+}
 
 /** ピックアップ馬の性別（実在の馬名なので実際の性別に合わせる。ここに無いSSRの馬名は牡） */
 const pickupSex: Record<string, string> = { 'アーモンドアイ': '牝', 'ウオッカ': '牝', 'ジェンティルドンナ': '牝' };
@@ -28,14 +38,16 @@ const pickupCoat: Record<string, number> = {
  * 能力は期間ごとに固定で、引いた馬もこの能力で入厩する
  */
 export function pickupFor(time: number) {
-  const period = Math.floor((Math.max(1, time) - 1) / PICKUP_WEEKS);
-  const names = horseNames[2];
+  const period = pickupPeriod(time);
+  const names = pickupNames(time);
   const horses = Array.from({ length: PICKUP_COUNT }, (_, k): Horse => {
     const id = 'pickup-' + period + (k ? '-' + k : '');
     const random = seeded(id);
-    const base = makeHorse(id, names[(period * PICKUP_COUNT + k) % names.length], 2, gachaBase(2), random, GACHA_CEILING_BONUS);
+    const base = makeHorse(id, names[k], 2, gachaBase(2), random, GACHA_CEILING_BONUS);
     const rolled = Math.floor(random() * 6), blaze = Math.floor(random() * 4);
-    return { ...base, sex: pickupSex[base.name] ?? '牡', appearance: { coat: pickupCoat[base.name] ?? (rolled === 5 ? 0 : rolled), blaze } };
+    const special = SPECIAL_PICKUPS[base.name];
+    const fixed = special ? { values: [...special.values], potential: [...special.potential], apt: [...special.apt], style: special.style, growth: special.growth } : {};
+    return { ...base, ...fixed, sex: pickupSex[base.name] ?? '牡', appearance: { coat: pickupCoat[base.name] ?? (rolled === 5 ? 0 : rolled), blaze } };
   });
   const endsAt = (period + 1) * PICKUP_WEEKS + 1;
   return { horses, period, endsAt, weeksLeft: endsAt - Math.max(1, time) };
@@ -48,16 +60,15 @@ export function pickupFor(time: number) {
 export function drawPickup(count: number, time: number, pick = 0, random: () => number = Math.random): Horse[] {
   const { horses: featured } = pickupFor(time);
   const target = featured[Math.max(0, Math.min(featured.length - 1, Math.floor(pick)))];
-  const names = new Set(featured.map(h => h.name));
+  const names = featured.map(h => h.name);
+  const rate = pickupRates(target.name).pick;
   const one = (min = 0): Horse => {
     // min=1 は10連の保証枠：SR以上の中で同じ比率で引き直す
     const r = min ? random() * (GACHA_RATES.ssr + GACHA_RATES.sr) : random();
-    if (r < PICKUP_RATES.pick)
+    if (r < rate)
       return { ...target, id: uid(), potential: [...target.potential], values: [...target.values], apt: [...target.apt], appearance: { ...target.appearance } };
     const quality = r < GACHA_RATES.ssr ? 2 : r < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0;
-    let horse = gachaHorse(quality);
-    for (let i = 0; quality === 2 && names.has(horse.name) && i < 20; i++) horse = gachaHorse(quality);
-    return horse;
+    return gachaHorse(quality, names);
   };
   const horses = Array.from({ length: count }, () => one());
   if (count >= 10 && horses.every(h => h.rarity === 0)) horses[count - 1] = one(1);

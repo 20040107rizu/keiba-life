@@ -282,7 +282,7 @@ test('paid training is charged when chosen, refundable, and raises abilities mor
 });
 
 test('gacha shop: pickup rotates with real stats, breeders join breeding, items work and survive saves', async () => {
- const { pickupFor, drawPickup, drawBreeders, drawItems, receiveItems, feedHorse, feedBlock, ITEMS, PICKUP_WEEKS } = await import('../lib/gacha');
+ const { pickupFor, drawPickup, drawBreeders, drawItems, receiveItems, feedHorse, feedBlock, ITEMS, PICKUP_WEEKS, pickupRates } = await import('../lib/gacha');
  const { broodmares, ownStallions } = await import('../lib/breeding');
  const { sellHorse } = await import('../lib/horse-sale');
  // ピックアップ：同じ期間は同じ馬・同じ能力、期間が変わると入れ替わる。当たりは表示どおりの能力
@@ -295,7 +295,7 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
  assert.equal(a.weeksLeft, PICKUP_WEEKS);
  // ピックアップは1頭ごとに別のガチャ：その馬が2%、ほかのSSRに今期のピックアップ馬は出ない
  a.horses.forEach((p, k) => {
-  const hit = drawPickup(1, 1, k, () => 0.019)[0];
+  const hit = drawPickup(1, 1, k, () => pickupRates(p.name).pick - 0.001)[0];
   assert.equal(hit.name, p.name);
   assert.deepEqual(hit.values, p.values);
   assert.notEqual(hit.id, p.id);
@@ -531,4 +531,41 @@ test('stat ranks D〜SSS: thresholds, new horses start D〜A, SSS needs a 1150+ 
  let g: ReturnType<typeof initialGame> = { ...initialGame(), horses: [{ ...top, ageDue: 105 }], points: 1e12 };
  for (let w = 0; w < 52; w++) g = advance(g, 1, top.id, seeded('t' + w));
  assert.ok(g.horses[0].values.every(v => v < 1150), 'one season is not enough: ' + g.horses[0].values);
+});
+
+test('ディープインパクト is 別格 in its pickup (fixed stats, 1%), and featured horses only come from their own pickup', async () => {
+ const { pickupFor, drawPickup, pickupRates, pickupNames, PICKUP_WEEKS } = await import('../lib/gacha');
+ const { drawHorses, makeMarket } = await import('../lib/game');
+ // ディープが出る期間を探す
+ let t = 1; while (!pickupNames(t).includes('ディープインパクト')) t += PICKUP_WEEKS;
+ const k = pickupNames(t).indexOf('ディープインパクト');
+ const deep = pickupFor(t).horses[k];
+ assert.deepEqual(deep.values, [820, 780, 740, 880, 760, 760]);
+ assert.deepEqual(deep.potential, [1200, 1180, 1160, 1200, 1170, 1160]);
+ assert.equal(deep.apt[4] > deep.apt[5], true, '芝向き');
+ assert.ok(deep.apt[2] >= 6 && deep.apt[3] >= 6, '中・長距離');
+ assert.ok(deep.style >= 2, '差し・追込');
+ // 別の期間に来てもまた同じ能力（ディープは12頭を4期ごとに一巡）
+ const later = t + PICKUP_WEEKS * 4;
+ assert.ok(pickupNames(later).includes('ディープインパクト'));
+ assert.deepEqual(pickupFor(later).horses[pickupNames(later).indexOf('ディープインパクト')].values, deep.values);
+ // 排出率：ディープ 1%・ほかのSSR 2%、ほかのピックアップは 2%・1%。SSR合計はどれも3%
+ const dr = pickupRates('ディープインパクト'), or = pickupRates(pickupNames(t)[(k + 1) % 3]);
+ assert.deepEqual([dr.pick, dr.ssr, dr.sr, dr.r].map(x => Math.round(x * 1000)), [10, 20, 220, 750]);
+ assert.deepEqual([or.pick, or.ssr].map(x => Math.round(x * 1000)), [20, 10]);
+ assert.equal(drawPickup(1, t, k, () => 0.0099)[0].name, 'ディープインパクト');
+ const otherSsr = drawPickup(1, t, k, () => 0.015)[0];
+ assert.equal(otherSsr.rarity, 2);
+ assert.ok(!pickupNames(t).includes(otherSsr.name));
+ // 新馬ガチャ・セリには、その週のピックアップ馬が出ない（ほかの週には出る）
+ const featured = new Set(pickupNames(t));
+ const rnd = Math.random;
+ try {
+  Math.random = () => 0.001; // すべてSSR
+  for (let i = 0; i < 200; i++) assert.ok(!featured.has(drawHorses(1, t)[0].name));
+ } finally { Math.random = rnd; }
+ for (let w = 1; w <= 52 * 2; w++) {
+  const names = new Set(pickupNames(w));
+  assert.ok(makeMarket(w).every(h => !names.has(h.name)), 'week ' + w);
+ }
 });

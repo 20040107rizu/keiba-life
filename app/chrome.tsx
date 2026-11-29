@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { breederGachaPrice, formatYen, gachaPrice, itemGachaPrice } from '../lib/economy';
-import { BREEDER_RATES, ITEMS, PICKUP_COUNT, PICKUP_RATES, PICKUP_WEEKS, breederBase, itemRate, pickupFor } from '../lib/gacha';
+import { BREEDER_RATES, ITEMS, PICKUP_COUNT, PICKUP_WEEKS, breederBase, isSpecialPickup, itemRate, pickupFor, pickupRates } from '../lib/gacha';
 import { GACHA_RATES, aptitudes, rarity, stats, styles, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
 import { classes, type Race } from '../lib/races';
 import { HorsePortrait, appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
@@ -219,7 +219,7 @@ function PickupArt({ horse, weeksLeft, k }: { horse: Horse; weeksLeft: number; k
     <span className="pk-term">期間限定・あと{weeksLeft}週</span>
     <div className="pk-card">
       <p className="pk-title"><b className="pk-rank">{rarity[horse.rarity]}</b><strong>{horse.name}</strong></p>
-      <small>{horse.sex}・{styles[horse.style]}・{bestApt(horse)}</small>
+      <small>{isSpecialPickup(horse.name) && <span className="pk-special">別格</span>}{horse.sex}・{styles[horse.style]}・{bestApt(horse)}</small>
       <GrowthStats horse={horse} className="pk-growth" />
     </div>
   </div>;
@@ -241,18 +241,19 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
   const items: ShopItem[] = [
     { id: 'horse', name: '新馬ガチャ', image: '/shop/newhorse.webp', say: '新しい仲間をGETしよう！！',
       rates: <><p className="muted">1頭ごとの排出割合です。</p>{rarityRates(GACHA_RATES.ssr, GACHA_RATES.sr)}
+        <p className="muted">ピックアップ中の馬（{pickup.horses.map(h => h.name).join('・')}）は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・セリには出ません）。</p>
         <p className="muted">10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
       actions: horseActions('horse', gachaPrice) },
-    ...pickup.horses.map((h, k): ShopItem => ({ id: 'pickup-' + k, name: h.name + ' ピックアップ', short: h.name,
+    ...pickup.horses.map((h, k): ShopItem => { const rate = pickupRates(h.name); return { id: 'pickup-' + k, name: h.name + ' ピックアップ', short: h.name,
       label: <>{h.name}<small>ピックアップ</small></>,
       art: <PickupArt horse={h} weeksLeft={pickup.weeksLeft} k={k} />,
       thumb: <div className={'pk-thumb k' + k}><HorsePortrait horse={h} view="charge" /></div>,
-      say: h.name + 'の排出率アップ中！',
-      rates: <><p className="muted">{h.name}（SSR）の排出率が上がっています。{PICKUP_WEEKS}週ごとに、ピックアップの{PICKUP_COUNT}頭がまとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
-        <dl className="rate-list"><div><dt>{h.name}<small>ピックアップ・SSR</small></dt><dd>{pct(PICKUP_RATES.pick)}</dd></div>
-          <div><dt>ほかのSSR<small>今期のピックアップ馬は出ません</small></dt><dd>{pct(PICKUP_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(PICKUP_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - PICKUP_RATES.sr)}</dd></div></dl>
-        <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
-      actions: horseActions('pickup', gachaPrice, k) })),
+      say: isSpecialPickup(h.name) ? h.name + '、別格の能力で登場！' : h.name + 'の排出率アップ中！',
+      rates: <><p className="muted">{isSpecialPickup(h.name) ? h.name + '（SSR）は別格の能力のため、排出率は' + pct(rate.pick) + 'です。' : h.name + '（SSR）の排出率が上がっています。'}{PICKUP_WEEKS}週ごとに、ピックアップの{PICKUP_COUNT}頭がまとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
+        <dl className="rate-list"><div><dt>{h.name}<small>ピックアップ・SSR{isSpecialPickup(h.name) ? '・別格' : ''}</small></dt><dd>{pct(rate.pick)}</dd></div>
+          <div><dt>ほかのSSR<small>今期のピックアップ馬は出ません</small></dt><dd>{pct(rate.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(rate.sr)}</dd></div><div><dt>R</dt><dd>{pct(rate.r)}</dd></div></dl>
+        <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。ピックアップ中の馬は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・セリには出ません）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
+      actions: horseActions('pickup', gachaPrice, k) }; }),
     { id: 'breeder', name: '繁殖馬ガチャ', image: '/shop/breeding.webp', say: '配合の親になる名馬を迎えよう！',
       rates: <><p className="muted">引退した繁殖牝馬か種牡馬（半々）が1頭ずつ来ます。配合で父・母に選べます（自分の種牡馬は種付け料なし）。厩舎の頭数には数えません。</p>
         {rarityRates(BREEDER_RATES.ssr, BREEDER_RATES.sr)}
