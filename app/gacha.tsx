@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { rarity, stats, styles, type Horse } from '../lib/game';
 import { appearanceOf, HorsePortrait } from './horse-art';
+import { breederRole } from '../lib/gacha';
 
 const durations = [600, 650, 450, 560];
 const confetti = Array.from({ length: 24 }, (_, i) => ({
@@ -12,7 +13,7 @@ const confetti = Array.from({ length: 24 }, (_, i) => ({
  transform: 'rotate(' + i*31 + 'deg)',
 }));
 
-export function Gacha({ horses, onClose }: { horses: Horse[]; onClose: () => void }) {
+export function Gacha({ horses, onClose, title = '新馬ガチャ', breeder = false }: { horses: Horse[]; onClose: () => void; title?: string; breeder?: boolean }) {
  const dialog = useRef<HTMLDialogElement>(null);
  const audio = useRef<AudioContext | null>(null);
  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -88,9 +89,9 @@ export function Gacha({ horses, onClose }: { horses: Horse[]; onClose: () => voi
   setStage(0);
  }
 
- return <dialog ref={dialog} className="gacha-dialog" aria-label="新馬ガチャ" onCancel={event => {event.preventDefault(); if(summary) onClose(); else skip();}}>
+ return <dialog ref={dialog} className="gacha-dialog" aria-label={title} onCancel={event => {event.preventDefault(); if(summary) onClose(); else skip();}}>
   <header className="gacha-header">
-   <strong>{summary ? '入厩した馬' : '新馬ガチャ'}</strong>
+   <strong>{summary ? (breeder ? '迎えた繁殖馬' : '入厩した馬') : title}</strong>
    {!summary && <span>{index + 1} / {horses.length}</span>}
    {!summary && <button className="button" aria-pressed={sound} onClick={() => void toggleSound()}>効果音 {sound ? 'オン' : 'オフ'}</button>}
   </header>
@@ -107,13 +108,13 @@ export function Gacha({ horses, onClose }: { horses: Horse[]; onClose: () => voi
     {stage === 4 && <strong className="gacha-name">{rarity[horse.rarity]}　{horse.name}</strong>}
    </button>
    {stage === 4 && <div className="gacha-result" aria-live="polite">
-    <p>{appearanceOf(horse).coat[0]} · {styles[horse.style]}</p>
+    <p>{breeder ? breederRole(horse) + ' · ' + horse.age + '歳 · ' : horse.sex + ' · '}{appearanceOf(horse).coat[0]} · {styles[horse.style]}</p>
     <dl>{stats.map((label,i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
    </div>}
    <footer className="gacha-actions"><button className="button outline" onClick={skip}>スキップ</button><button className="button gold-button" onClick={advance}>{stage < 4 ? '登場を見る' : index + 1 < horses.length ? '次の馬へ' : '結果を見る'}</button></footer>
   </> : <>
-   <ul className="gacha-summary">{horses.map(h => <li key={h.id}><HorsePortrait horse={h}/><span><b className={'gacha-label-'+h.rarity}>{rarity[h.rarity]}</b> {h.name}<small>{stats.slice(0,2).map((label,i)=>label+' '+h.values[i]).join(' · ')} · 根性 {h.values[4]}</small></span></li>)}</ul>
-   <footer className="gacha-actions"><button className="button gold-button" onClick={onClose}>厩舎へ</button></footer>
+   <ul className="gacha-summary">{horses.map(h => <li key={h.id}><HorsePortrait horse={h}/><span><b className={'gacha-label-'+h.rarity}>{rarity[h.rarity]}</b> {h.name}{breeder ? '（' + breederRole(h) + '）' : ''}<small>{stats.slice(0,2).map((label,i)=>label+' '+h.values[i]).join(' · ')} · 根性 {h.values[4]}</small></span></li>)}</ul>
+   <footer className="gacha-actions"><button className="button gold-button" onClick={onClose}>{breeder ? '配合へ' : '厩舎へ'}</button></footer>
   </>}
  </dialog>;
 }

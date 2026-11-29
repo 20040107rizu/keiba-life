@@ -112,6 +112,10 @@ export type Game = {
   premium?: Record<string, number>;
   /** 直近の週送りでの調教結果（演出と週レポート用） */
   lastTraining?: TrainingLog[];
+  /** アイテムガチャで手に入れた持ち物（アイテムID → 個数）。未設定は空 */
+  items?: Record<string, number>;
+  /** 今週の有料調教のうち、調教券で予約した馬のID（取り消すと券が戻る） */
+  premiumTicket?: string[];
 };
 
 export type TrainingKind = 'hill' | 'wood' | 'pool' | 'pair' | 'gate' | 'adjust' | 'rest' | 'nursery' | 'abroad';
@@ -132,7 +136,7 @@ export const premiumMenus: PremiumMenu[] = [
 
 // ───────── 馬の生成 ─────────
 /** 得意距離を中心に山なり、芝かダートのどちらかが得意な適性を作る */
-function makeAptitude(random: Random): number[] {
+export function makeAptitude(random: Random): number[] {
   const best = Math.floor(random() * 4);
   const distance = [0, 1, 2, 3].map(band => clamp(7 - Math.abs(band - best) * 2 - Math.floor(random() * 2), 0, 7));
   const turf = random() < 0.65;
@@ -141,7 +145,7 @@ function makeAptitude(random: Random): number[] {
   return [...distance, turf ? good : bad, turf ? bad : good];
 }
 
-function makeHorse(id: string, name: string, quality: number, base: number, random: Random = Math.random, ceilingBonus = 0): Horse {
+export function makeHorse(id: string, name: string, quality: number, base: number, random: Random = Math.random, ceilingBonus = 0): Horse {
   const values = Array.from({ length: 6 }, () => base + Math.floor(random() * 150));
   const ceiling = ([900, 1000, 1100][quality] ?? 900) + ceilingBonus;
   const potential = values.map(v => Math.min(STAT_MAX, Math.max(v + 120, Math.round(ceiling + (random() - 0.5) * 200))));
@@ -178,10 +182,14 @@ export function makeMarket(time: number) {
 /** セリ価格（ランク別）：R 200万 / SR 500万 / SSR 1,500万 */
 export const marketPrices = [2_000_000, 5_000_000, 15_000_000];
 
+/** ガチャ産の馬をランク指定で1頭作る（exclude の馬名は避ける） */
+export function gachaHorse(quality: number, exclude?: string): Horse {
+  const names = horseNames[quality].filter(n => n !== exclude);
+  return makeHorse(crypto.randomUUID(), names[Math.floor(Math.random() * names.length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
+}
 export function drawHorse(minQuality = 0): Horse {
   const roll = Math.random();
-  const quality = Math.max(minQuality, roll < GACHA_RATES.ssr ? 2 : roll < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0);
-  return makeHorse(crypto.randomUUID(), horseNames[quality][Math.floor(Math.random() * horseNames[quality].length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
+  return gachaHorse(Math.max(minQuality, roll < GACHA_RATES.ssr ? 2 : roll < GACHA_RATES.ssr + GACHA_RATES.sr ? 1 : 0));
 }
 
 /** ガチャを引く。10連はSR以上が最低1頭（全部Rだった場合、最後の1頭をSR以上で引き直す） */
@@ -352,12 +360,16 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
   const hurtNames = new Map<string, string>();
   const refundLines: string[] = [];
   const sessions = new Map<string, PremiumMenu>();
+  let items = game.items;
   for (const [id, index] of Object.entries(game.premium ?? {})) {
     const m = premiumMenus[index];
     const target = horses.find(x => x.id === id);
     if (!m) continue;
     if (target && isRacing(target) && !target.injury && target.age + 1 < RETIRE_AGE) sessions.set(id, m);
-    else {
+    else if (game.premiumTicket?.includes(id)) {
+      items = addItem(items, ticketItem(index), 1);
+      refundLines.push((target?.name ?? '馬') + '｜' + m.name + 'を取り止め（調教券を返却）');
+    } else {
       points += m.price;
       refundLines.push((target?.name ?? '馬') + '｜' + m.name + 'を取り止め（' + formatYen(m.price) + ' 返金）');
     }
@@ -430,7 +442,7 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
       form: h.form, fatigue: h.fatigue,
     }];
   });
-  return { ...game, premium: undefined as Game['premium'], time, points, horses, cards, report, market: makeMarket(time), pregnancies, lastTraining, ...(giftReadyAt !== undefined ? { giftReadyAt } : {}) };
+  return { ...game, premium: undefined as Game['premium'], premiumTicket: undefined as Game['premiumTicket'], items, time, points, horses, cards, report, market: makeMarket(time), pregnancies, lastTraining, ...(giftReadyAt !== undefined ? { giftReadyAt } : {}) };
 }
 
 const menuKinds: TrainingKind[] = ['hill', 'wood', 'pool', 'pair', 'gate', 'rest', 'adjust'];
@@ -446,20 +458,44 @@ export function dominantKind(sequence: number[]): TrainingKind {
   return sequence.some(i => i === 6) ? 'adjust' : 'rest';
 }
 
-/** 有料調教を選ぶ／取り消す（代金は選んだ時点で払い、取り消すと全額戻る）。買えない場合は null */
-export function setPremium(game: Game, horseId: string, index: number | null, reserved = 0): Game | null {
+/** 有料調教 i 番の調教券のアイテムID */
+export const ticketItem = (menu: number) => 'ticket-' + menu;
+/** 持ち物の個数を増減する（0になった項目は消す） */
+export function addItem(items: Record<string, number> | undefined, id: string, delta: number): Record<string, number> | undefined {
+  const next = { ...(items ?? {}) };
+  const count = (next[id] ?? 0) + delta;
+  if (count > 0) next[id] = count; else delete next[id];
+  return Object.keys(next).length ? next : undefined;
+}
+
+/**
+ * 有料調教を選ぶ／取り消す（代金は選んだ時点で払い、取り消すと全額戻る）。買えない場合は null。
+ * useTicket=true なら代金の代わりに調教券を1枚使う（取り消すと券が戻る）
+ */
+export function setPremium(game: Game, horseId: string, index: number | null, reserved = 0, useTicket = false): Game | null {
   const old = game.premium?.[horseId];
-  const refund = old === undefined ? 0 : premiumMenus[old]?.price ?? 0;
+  const oldTicket = old !== undefined && !!game.premiumTicket?.includes(horseId);
+  const refund = old === undefined || oldTicket ? 0 : premiumMenus[old]?.price ?? 0;
+  let items = oldTicket ? addItem(game.items, ticketItem(old), 1) : game.items;
   const next = { ...(game.premium ?? {}) };
   delete next[horseId];
+  let tickets = (game.premiumTicket ?? []).filter(id => id !== horseId);
   let points = game.points + refund;
   if (index !== null) {
     const m = premiumMenus[index];
-    if (!m || points - reserved < m.price) return null;
-    points -= m.price;
+    if (!m) return null;
+    if (useTicket) {
+      if (!(items?.[ticketItem(index)])) return null;
+      items = addItem(items, ticketItem(index), -1);
+      tickets = [...tickets, horseId];
+    } else {
+      if (points - reserved < m.price) return null;
+      points -= m.price;
+    }
     next[horseId] = index;
   }
-  return { ...game, points, premium: Object.keys(next).length ? next : undefined };
+  const premium = Object.keys(next).length ? next : undefined;
+  return { ...game, points, premium, items, premiumTicket: premium && tickets.length ? tickets : undefined };
 }
 
 // ───────── 出馬表 ─────────

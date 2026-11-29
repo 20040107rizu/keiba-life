@@ -1,4 +1,4 @@
-const cacheName = 'keiba-life-v7-redesign';
+const cacheName = 'keiba-life-v8-gacha-paddock';
 const core = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/hero.webp', '/horse-0.webp', '/horse-1.webp', '/horse-2.webp', '/racehorse.webp', '/grandstand.webp', '/gacha-stable.webp', '/race-woodland.webp', '/trainer.webp'];
 self.addEventListener('install', event => {
  event.waitUntil((async () => {

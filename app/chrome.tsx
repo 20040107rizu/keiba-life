@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
-import { formatYen, gachaPrice } from '../lib/economy';
-import { GACHA_RATES, MARKET_SSR_RATE, marketPrices, premiumMenus, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
+import { breederGachaPrice, formatYen, gachaPrice, itemGachaPrice } from '../lib/economy';
+import { BREEDER_RATES, ITEMS, PICKUP_RATES, PICKUP_WEEKS, breederBase, itemRate, pickupFor } from '../lib/gacha';
+import { GACHA_RATES, aptitudes, rarity, stats, styles, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
 import { classes, type Race } from '../lib/races';
-import { appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
+import { HorsePortrait, appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
 import { Sheet } from './stable-updates';
 import { rail } from './ui';
 
@@ -127,12 +128,20 @@ export function SideTile({ label, color, icon, badge, onClick, coach, ariaLabel 
   </button>;
 }
 
-/* ───────── 券種タブ ───────── */
+/* ───────── 券種タブ（出走表のパネル上辺につながるフォルダー型） ───────── */
 export const betColors = ['#e53935', '#f08a00', '#1aa58f', '#1e6bd6', '#2e9e4b', '#1a3d9c', '#8e3bb8', '#e0457b'];
+export const infoColor = '#d99a00';
+export const tabColor = (active: number | 'info') => (active === 'info' ? infoColor : betColors[active] ?? infoColor);
 export function BetTabs({ active, onInfo, onType }: { active: number | 'info'; onInfo: () => void; onType: (index: number) => void }) {
-  return <div className="bt-tabs" role="tablist" aria-label="券種">
-    <button role="tab" aria-selected={active === 'info'} className={active === 'info' ? 'on' : ''} style={{ ['--tab' as string]: '#f2b705' }} onClick={onInfo}>情報</button>
-    {types.map((name, i) => <button key={name} role="tab" aria-selected={active === i} className={active === i ? 'on' : ''} style={{ ['--tab' as string]: betColors[i] }} onClick={() => onType(i)}>{name}</button>)}
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = ref.current?.querySelector<HTMLElement>('[aria-selected=true]');
+    const box = ref.current;
+    if (on && box && typeof box.scrollTo === 'function') box.scrollTo({ left: Math.max(0, on.offsetLeft - box.clientWidth / 2 + on.offsetWidth / 2) });
+  }, [active]);
+  return <div ref={ref} className="bt-tabs" role="tablist" aria-label="券種（下の出走表を切り替え）">
+    <button role="tab" aria-selected={active === 'info'} aria-controls="race-table" className={active === 'info' ? 'on' : ''} style={{ ['--tab' as string]: infoColor }} onClick={onInfo}>情報</button>
+    {types.map((name, i) => <button key={name} role="tab" aria-selected={active === i} aria-controls="race-table" className={active === i ? 'on' : ''} style={{ ['--tab' as string]: betColors[i] }} onClick={() => onType(i)}>{name}</button>)}
   </div>;
 }
 
@@ -159,14 +168,18 @@ function recentOf(game: Game, horseId: string) {
 }
 const ownerBadge = (e: Entry) => (e.owned ? 'mine' : e.ownerId ? 'friend' : '');
 
-export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, caption }: {
+export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, caption, tabs, active }: {
   entries: Entry[]; game: Game; odds: (type: number, numbers: number[]) => number; pop: Map<number, number>;
   name: (e: Entry) => string; sub: (e: Entry) => string; picked?: number[];
   wrap?: (e: Entry, row: ReactNode) => ReactNode; caption?: ReactNode;
+  /** 券種タブ（BetTabs）。渡すと表の上辺にくっついた1枚のパネルになる */
+  tabs?: ReactNode; active?: number | 'info';
 }) {
   const marks = marksOf(entries, pop);
-  return <section className="rt card" aria-label="出走表">
-    <div className="rt-head"><span>枠</span><span>馬名</span><span>人気</span><span>オッズ</span></div>
+  const tone = tabColor(active ?? 'info');
+  return <section className={'rt card' + (tabs ? ' bp' : '')} aria-label="出馬表・馬券" style={{ ['--tone' as string]: tone }}>
+    {tabs && <div className="bp-top"><p className="bp-title"><b>出馬表・馬券</b><small>券種を選ぶと、この表で馬を選べます</small></p>{tabs}</div>}
+    <div className="rt-head" id="race-table"><span>枠</span><span>馬名</span><span>人気</span><span>{active === undefined || active === 'info' ? 'オッズ' : '単勝'}</span></div>
     {caption}
     {entries.map((e, idx) => {
       const recent = e.owned ? recentOf(game, e.horse.id) : [];
@@ -185,54 +198,81 @@ export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, c
   </section>;
 }
 
-/* ───────── ガチャショップ ───────── */
+/* ───────── ガチャショップ（ガチャだけを横スライドで並べる） ───────── */
+export type GachaKind = 'horse' | 'pickup' | 'breeder' | 'item';
 type ShopItem = {
-  id: string; name: string; image: string; say: string;
-  rates: ReactNode; actions: { label: string; price?: string; run: () => void; disabled?: boolean; coach?: string }[];
+  id: GachaKind; name: string; image?: string; art?: ReactNode; thumb?: ReactNode; say: string;
+  rates: ReactNode; actions: { label: string; price?: string; run: () => void; disabled?: boolean }[];
 };
-export function GachaShop({ game, activeCount, onDraw, onGo, onClose }: {
+const pct = (n: number) => Math.round(n * 1000) / 10 + '%';
+const bestApt = (h: Horse) => {
+  const d = h.apt.slice(0, 4);
+  const best = d.indexOf(Math.max(...d));
+  return aptitudes[best] + '・' + (h.apt[4] >= h.apt[5] ? '芝' : 'ダート');
+};
+
+/** ピックアップ馬の絵：馬の絵＋実際の能力値 */
+function PickupArt({ horse, weeksLeft }: { horse: Horse; weeksLeft: number }) {
+  return <div className="pk-art">
+    <HorsePortrait horse={horse} view="charge" className="pk-horse" />
+    <span className="pk-term">期間限定・あと{weeksLeft}週</span>
+    <div className="pk-card">
+      <p className="pk-title"><b className="pk-rank">{rarity[horse.rarity]}</b><strong>{horse.name}</strong></p>
+      <small>{horse.sex}・{styles[horse.style]}・{bestApt(horse)}</small>
+      <dl>{stats.map((label, i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
+    </div>
+  </div>;
+}
+
+export function GachaShop({ game, activeCount, onDraw, onClose }: {
   game: Game; activeCount: number;
-  onDraw: (count: number) => void; onGo: (target: 'market' | 'training' | 'breed') => void; onClose: () => void;
+  onDraw: (kind: GachaKind, count: number) => void; onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState(1);
   const [rates, setRates] = useState(false);
   const drag = useRef<number | null>(null);
-  const cheapest = game.market.length ? Math.min(...game.market.map(h => marketPrices[h.rarity])) : 0;
-  const pct = (n: number) => Math.round(n * 1000) / 10 + '%';
+  const room = game.stableCap - activeCount - game.pregnancies.length;
+  const pickup = pickupFor(game.time);
+  const owned = ITEMS.filter(i => game.items?.[i.id]);
+  const rarityRates = (ssr: number, sr: number) => <dl className="rate-list"><div><dt>SSR</dt><dd>{pct(ssr)}</dd></div><div><dt>SR</dt><dd>{pct(sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - ssr - sr)}</dd></div></dl>;
+  const horseActions = (kind: GachaKind, price: (n: number) => number) => [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(price(n), true), run: () => onDraw(kind, n) }));
   const items: ShopItem[] = [
-    { id: 'newhorse', name: '新馬ガチャ', image: '/shop/newhorse.webp', say: '新しい仲間をGETしよう！！',
-      rates: <><p className="muted">1頭ごとの排出割合です。</p>
-        <dl className="rate-list"><div><dt>SSR</dt><dd>{pct(GACHA_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(GACHA_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - GACHA_RATES.sr)}</dd></div></dl>
-        <p className="muted">10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {game.stableCap - activeCount - game.pregnancies.length} 頭分）。</p></>,
-      actions: [
-        { label: '1連まわす', price: formatYen(gachaPrice(1), true), run: () => onDraw(1) },
-        { label: '10連まわす', price: formatYen(gachaPrice(10), true), run: () => onDraw(10) },
-      ] },
-    { id: 'auction', name: 'セリ市場', image: '/shop/auction.webp', say: game.market.length ? '今週の出品は' + game.market.length + '頭！ ' + formatYen(cheapest, true) + 'から' : '今週のセリは完売しました',
-      rates: <><p className="muted">出品は毎週入れ替わる3頭です。値段はランクごとに決まっています。</p>
-        <dl className="rate-list"><div><dt>R</dt><dd>{formatYen(marketPrices[0], true)}</dd></div><div><dt>SR</dt><dd>{formatYen(marketPrices[1], true)}</dd></div><div><dt>SSR</dt><dd>{formatYen(marketPrices[2], true)}</dd></div></dl>
-        <p className="muted">1枠目はR、2枠目は35%でSR、3枠目は{pct(MARKET_SSR_RATE)}でSSR（外れるとSR）が並びます。</p></>,
-      actions: [{ label: 'セリを見る', run: () => onGo('market') }] },
-    { id: 'training', name: '有料調教', image: '/shop/training.webp', say: 'お金をかけて、しっかり鍛えよう！',
-      rates: <><p className="muted">今週の調教に1回分を加えます。実施前なら取り消して全額返金できます。</p>
-        <dl className="rate-list">{premiumMenus.map(m => <div key={m.name}><dt>{m.name}</dt><dd>{formatYen(m.price, true)}</dd></div>)}</dl></>,
-      actions: [{ label: '有料調教へ', run: () => onGo('training') }] },
-    { id: 'breeding', name: '配合', image: '/shop/breeding.webp', say: '血統をつないで、次の名馬を育てよう！',
-      rates: <><p className="muted">引退した牡馬・牝馬から父と母を選んで種付けすると、仔馬が生まれて育成牧場で育ちます。</p>
-        <p className="muted">現在受胎中：{game.pregnancies.length}頭。</p></>,
-      actions: [{ label: '配合へ', run: () => onGo('breed') }] },
+    { id: 'horse', name: '新馬ガチャ', image: '/shop/newhorse.webp', say: '新しい仲間をGETしよう！！',
+      rates: <><p className="muted">1頭ごとの排出割合です。</p>{rarityRates(GACHA_RATES.ssr, GACHA_RATES.sr)}
+        <p className="muted">10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
+      actions: horseActions('horse', gachaPrice) },
+    { id: 'pickup', name: 'ピックアップ新馬ガチャ', art: <PickupArt horse={pickup.horse} weeksLeft={pickup.weeksLeft} />,
+      thumb: <div className="pk-thumb"><HorsePortrait horse={pickup.horse} view="charge" /></div>,
+      say: pickup.horse.name + 'の排出率アップ中！',
+      rates: <><p className="muted">{pickup.horse.name}（SSR）の排出率が上がっています。{PICKUP_WEEKS}週ごとに対象の馬が入れ替わります（あと{pickup.weeksLeft}週）。</p>
+        <dl className="rate-list"><div><dt>{pickup.horse.name}</dt><dd>{pct(PICKUP_RATES.pickup)}</dd></div><div><dt>ほかのSSR</dt><dd>{pct(PICKUP_RATES.ssr)}</dd></div><div><dt>SR</dt><dd>{pct(PICKUP_RATES.sr)}</dd></div><div><dt>R</dt><dd>{pct(1 - GACHA_RATES.ssr - PICKUP_RATES.sr)}</dd></div></dl>
+        <p className="muted">{pickup.horse.name}は、絵に出ている能力のまま入厩します。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p></>,
+      actions: horseActions('pickup', gachaPrice) },
+    { id: 'breeder', name: '繁殖馬ガチャ', image: '/shop/breeding.webp', say: '配合の親になる名馬を迎えよう！',
+      rates: <><p className="muted">引退した繁殖牝馬か種牡馬（半々）が1頭ずつ来ます。配合で父・母に選べます（自分の種牡馬は種付け料なし）。厩舎の頭数には数えません。</p>
+        {rarityRates(BREEDER_RATES.ssr, BREEDER_RATES.sr)}
+        <dl className="rate-list"><div><dt>能力の目安</dt><dd>R {breederBase[0]}〜・SR {breederBase[1]}〜・SSR {breederBase[2]}〜</dd></div></dl>
+        <p className="muted">10連は、SR以上が必ず1頭含まれます。</p></>,
+      actions: horseActions('breeder', breederGachaPrice) },
+    { id: 'item', name: 'アイテムガチャ', image: '/shop/training.webp', say: owned.length ? '持ち物：' + owned.map(i => i.name + '×' + game.items![i.id]).join('、') : 'レアなエサや調教券が手に入る！',
+      rates: <><p className="muted">エサは厩舎の馬の調教画面で与えると、すぐ効きます。調教券は有料調教を選ぶときに、代金の代わりに使えます。</p>
+        <dl className="rate-list">{ITEMS.map(i => <div key={i.id}><dt>{rarity[i.rarity]} {i.name}<small>{i.effect}</small></dt><dd>{pct(itemRate(i))}</dd></div>)}</dl>
+        <p className="muted">10連は、SR以上が必ず1つ含まれます。</p></>,
+      actions: [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(itemGachaPrice(n), true), run: () => onDraw('item', n) })) },
   ];
   const n = items.length;
   const item = items[index];
   const go = (d: number) => { setDir(d); setIndex((index + d + n) % n); };
   const at = (k: number) => items[(index + k + n) % n];
+  const pic = (it: ShopItem, w: number, h: number) => it.image
+    // eslint-disable-next-line @next/next/no-img-element
+    ? <img src={it.image} alt={it.name} draggable={false} width={w} height={h} /> : null;
   return <section className="gs">
     <div className="gs-head"><h1>ガチャショップ</h1><button className="gs-close" aria-label="閉じる" onClick={onClose}><X size={22} strokeWidth={3} /></button></div>
     <div className="gs-stage" onPointerDown={e => { drag.current = e.clientX; }} onPointerUp={e => { if (drag.current !== null && Math.abs(e.clientX - drag.current) > 40) go(e.clientX < drag.current ? 1 : -1); drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      <div key={item.id} className="gs-pic" style={{ ['--from' as string]: dir > 0 ? '36px' : '-36px' }} data-item={item.id}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.image} alt={item.name} draggable={false} width={800} height={600} />
+      <div key={item.id} className={'gs-pic' + (item.art ? ' has-art' : '')} style={{ ['--from' as string]: dir > 0 ? '36px' : '-36px' }} data-item={item.id}>
+        {item.art ?? pic(item, 800, 600)}
         <strong className="gs-name">{item.name}</strong>
       </div>
       <button className="gs-rates" onClick={() => setRates(true)}>提供割合</button>
@@ -240,8 +280,7 @@ export function GachaShop({ game, activeCount, onDraw, onGo, onClose }: {
     <div className="gs-thumbs" aria-label="ガチャ一覧">
       <button className="gs-arrow" aria-label="前のガチャ" onClick={() => go(-1)}><ChevronLeft size={30} strokeWidth={3.5} /></button>
       {[-1, 0, 1].map(k => { const it = at(k); return <button key={k} className={k === 0 ? 'cur' : ''} aria-label={it.name} aria-current={k === 0} onClick={() => go(k)}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={it.image} alt="" draggable={false} width={160} height={120} /><span>{it.name}</span></button>; })}
+        {it.thumb ?? pic(it, 160, 120)}<span>{it.id === 'pickup' ? 'ピックアップ' : it.name}</span></button>; })}
       <button className="gs-arrow" aria-label="次のガチャ" onClick={() => go(1)}><ChevronRight size={30} strokeWidth={3.5} /></button>
     </div>
     <div className="gs-dots" aria-hidden="true">{items.map((it, i) => <i key={it.id} className={i === index ? 'on' : ''} />)}</div>

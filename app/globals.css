@@ -931,3 +931,71 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .content>.section-head>div>svg:first-child{display:none}
 
 .rb-clock b.now{font-size:21px;letter-spacing:.02em}
+
+/* ───────── v16：パドック映像・券種タブと出走表の一体化・ガチャ4種 ───────── */
+/* ホーム上部：次のレースのパドック映像（app/paddock.tsx） */
+.pd{position:absolute;inset:0;z-index:-2;overflow:hidden;background:#3c5a3f}
+.pd-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 58%;display:block}
+.pd-cap{position:absolute;left:66px;right:66px;top:34px;display:grid;justify-items:center;gap:5px;z-index:1}
+.pd-label{display:flex;align-items:center;gap:5px;max-width:100%;padding:2px 10px 2px 8px;border-radius:11px;background:#0d1a2acc;color:#fff;font-size:11px;font-weight:800;white-space:nowrap}
+.pd-label b{color:#ffd65a;font-weight:900}
+.pd-label span{overflow:hidden;text-overflow:ellipsis}
+.pd-runner{display:flex;align-items:center;gap:6px;max-width:100%;min-height:30px;padding:3px 9px 3px 3px;border-radius:8px;background:#ffffffeb;box-shadow:0 2px 6px #0004;animation:pdin .35s ease-out}
+.pd-runner i{flex:none;width:24px;height:24px;border-radius:5px;display:grid;place-items:center;font-style:normal;font-weight:900;font-size:14px;border:1.5px solid #14202b55}
+.pd-runner strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:900;color:#111}
+.pd-runner small{flex:none;font-size:10.5px;font-weight:800;color:#56645c}
+.pd-runner b{flex:none;font-size:15px;font-weight:900;color:#c4231c;font-variant-numeric:tabular-nums}
+@keyframes pdin{from{opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.pd-runner{animation:none}}
+
+/* 出走表パネル：券種タブがパネルの上辺につながる（選択中のタブと表の見出しが同じ色） */
+.rt.bp{border-color:color-mix(in srgb,var(--tone) 45%,#b9d3ad);box-shadow:0 3px 0 color-mix(in srgb,var(--tone) 35%,#a9c79b)}
+.rt.bp{grid-template-columns:minmax(0,1fr)}
+.bp-top{min-width:0;background:linear-gradient(#f4f8f1,#e6efe0);padding:7px 0 0}
+.bp .bt-tabs{min-width:0;max-width:100%}
+.bp-title{display:flex;align-items:baseline;gap:8px;padding:0 10px 5px;flex-wrap:wrap}
+.bp-title b{font-size:14px;font-weight:900;color:#1d2b22}
+.bp-title small{font-size:11px;font-weight:700;color:#5b6a62}
+.bp .bt-tabs{gap:3px;padding:2px 8px 0;margin:0;align-items:flex-end}
+.bp .bt-tabs button{min-width:52px;min-height:40px;padding:0 11px;border-radius:10px 10px 0 0;border:2px solid #fff;border-bottom:0;font-size:14px;opacity:1;transform:none;
+ background:linear-gradient(180deg,color-mix(in srgb,var(--tab) 55%,#fff),color-mix(in srgb,var(--tab) 80%,#fff));box-shadow:none;filter:saturate(.75)}
+.bp .bt-tabs button[aria-selected=true]{min-height:46px;filter:none;background:color-mix(in srgb,var(--tab) 88%,#000);box-shadow:none;transform:none;position:relative;z-index:1}
+.bp .rt-head{background:color-mix(in srgb,var(--tone) 88%,#000);border-top:0}
+.bp .rt-note{background:color-mix(in srgb,var(--tone) 9%,#fff);border-bottom-color:color-mix(in srgb,var(--tone) 25%,#fff)}
+.bp .rt-note b{color:color-mix(in srgb,var(--tone) 80%,#000)}
+
+/* ガチャショップ：ピックアップの絵（馬の絵＋実際の能力値） */
+.gs-pic.has-art:after{display:none}
+.pk-art{position:absolute;inset:0;background:radial-gradient(120% 90% at 72% 40%,#ffe7a3 0,#f2a93b 32%,#a24a1c 64%,#3a1470 100%)}
+.pk-horse{position:absolute;right:-7%;top:15%;width:62%;height:auto;aspect-ratio:3/2;background-size:cover;filter:drop-shadow(0 6px 8px #2a0d5299)}
+.pk-term{position:absolute;right:8px;top:8px;z-index:2;padding:4px 10px;border-radius:12px;background:#e8281f;color:#fff;font-size:12px;font-weight:900;border:2px solid #fff}
+.pk-card{position:absolute;left:8px;top:48px;width:57%;padding:7px 8px 8px;border-radius:10px;background:#1b0838d9;color:#fff;display:grid;gap:3px}
+.pk-title{display:flex;align-items:center;gap:5px;min-width:0}
+.pk-title strong{font-size:14px;letter-spacing:-.02em;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-rank{flex:none;padding:0 6px;border-radius:5px;background:linear-gradient(#ffe27a,#e0a100);color:#3b2a00;font-size:12px;font-weight:900}
+.pk-card small{font-size:10.5px;color:#e4d8ff;font-weight:700}
+.pk-card dl{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin:2px 0 0}
+.pk-card dl div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #ffffff22}
+.pk-card dt{font-size:10.5px;color:#d9ccff;font-weight:700}
+.pk-card dd{margin:0;font-size:14px;font-weight:900;color:#ffd65a;font-variant-numeric:tabular-nums}
+.pk-thumb{position:absolute;inset:0;background:radial-gradient(circle at 60% 40%,#ffe7a3,#f2a93b 45%,#7a37c4)}
+.pk-thumb canvas{position:absolute;inset:4% -8% auto auto;width:100%;height:auto;background-size:cover}
+.gs-pic[data-item=pickup] .gs-name{font-size:25px}
+.rate-list dt small{display:block;font-size:11px;font-weight:700;color:#5b6a62}
+
+/* アイテム：結果・エサ・調教券 */
+.item-result{display:grid;gap:6px;margin:4px 0 10px;padding:0;list-style:none}
+.item-result li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:#f6f3fb;border:1px solid #ddd2ef}
+.item-result li b{flex:none;width:40px;text-align:center;border-radius:6px;padding:2px 0;font-size:12px;font-weight:900;color:#fff;background:#8d99a3}
+.item-result li.r1 b{background:#1e6bd6}.item-result li.r2 b{background:linear-gradient(#ffe27a,#e0a100);color:#3b2a00}
+.item-result li span{display:grid;min-width:0}
+.item-result li strong{font-size:14px;font-weight:900}
+.item-result li small{font-size:11.5px;color:#5b6a62}
+.feed-list{display:grid;gap:8px}
+.feed-option{display:grid;gap:3px;text-align:left;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:#fbfaf3;min-height:44px}
+.feed-option .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.feed-option strong{font-size:14px;font-weight:850}
+.feed-option .price{font-weight:850;color:#7a37c4}
+.feed-option small{color:var(--muted);font-size:11px}
+.feed-option:disabled{opacity:.55}
+.premium-option.with-ticket .price{color:#7a37c4}

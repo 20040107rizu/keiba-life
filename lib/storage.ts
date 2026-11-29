@@ -3,6 +3,7 @@ import { DEFAULT_STABLE_CAP, MAX_STABLE_CAP, YEN_PER_POINT, formatYen } from './
 // lib/storage.ts
 // セーブ処理：バージョン付きで保存し、古いデータは順番に移行する。
 // 保存先は GameStorage の実装を差し替えるだけで変えられる（将来は Supabase 版を作って setGameStorage）。
+import { itemOf } from './gacha';
 import { HORSE_AGE_WEEKS, initialGame, makeMarket, premiumMenus, strength, trainingKinds, type TrainingLog, type Card, type Entry, type Game, type Horse, type HorseAppearance, type PedigreeNode, type Pregnancy, type Result } from './game';
 import { races } from './races';
 
@@ -225,6 +226,15 @@ function sanitizeTraining(data: Data): Partial<Game> {
       if (typeof index === 'number' && Number.isInteger(index) && premiumMenus[index]) premium[id] = index;
     }
     if (Object.keys(premium).length) out.premium = premium;
+    const tickets = list(data.premiumTicket).filter((id): id is string => typeof id === 'string' && premium[id] !== undefined);
+    if (tickets.length) out.premiumTicket = [...new Set(tickets)];
+  }
+  if (isObject(data.items)) {
+    const items: Record<string, number> = {};
+    for (const [id, count] of Object.entries(data.items)) {
+      if (itemOf(id) && typeof count === 'number' && Number.isFinite(count) && count >= 1) items[id] = Math.min(999, Math.floor(count));
+    }
+    if (Object.keys(items).length) out.items = items;
   }
   const logs = list(data.lastTraining).filter(isObject).map((raw): TrainingLog => ({
     id: str(raw.id, ''), name: str(raw.name, ''), before: nums(raw.before, 6, 0), after: nums(raw.after, 6, 0),

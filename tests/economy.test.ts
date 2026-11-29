@@ -279,3 +279,71 @@ test('paid training is charged when chosen, refundable, and raises abilities mor
  assert.equal(migrate(JSON.parse(serialize(picked))).premium![id], 0);
  assert.equal(migrate({ version: 6, game: initialGame() }).lastTraining, undefined);
 });
+
+test('gacha shop: pickup rotates with real stats, breeders join breeding, items work and survive saves', async () => {
+ const { pickupFor, drawPickup, drawBreeders, drawItems, receiveItems, feedHorse, feedBlock, ITEMS, PICKUP_WEEKS } = await import('../lib/gacha');
+ const { broodmares, ownStallions } = await import('../lib/breeding');
+ const { sellHorse } = await import('../lib/horse-sale');
+ // ピックアップ：同じ期間は同じ馬・同じ能力、期間が変わると入れ替わる。当たりは表示どおりの能力
+ const a = pickupFor(1), b = pickupFor(PICKUP_WEEKS), c = pickupFor(PICKUP_WEEKS + 1);
+ assert.equal(a.horse.name, b.horse.name);
+ assert.deepEqual(a.horse.values, b.horse.values);
+ assert.notEqual(a.horse.name, c.horse.name);
+ assert.equal(a.weeksLeft, PICKUP_WEEKS);
+ const hit = drawPickup(1, 1, () => 0.001)[0];
+ assert.equal(hit.name, a.horse.name);
+ assert.deepEqual(hit.values, a.horse.values);
+ assert.notEqual(hit.id, a.horse.id);
+ const ten = drawPickup(10, 1, () => 0.9);
+ assert.ok(ten.some(h => h.rarity >= 1), '10連はSR以上が1頭');
+ // 繁殖馬：引退馬として入り、頭数に数えず、配合の父母に出てくる
+ const base = initialGame();
+ const breeders = drawBreeders(base, 10, seeded('breed'));
+ assert.ok(breeders.every(h => h.retired && h.age >= 5));
+ assert.ok(breeders.some(h => h.rarity >= 1));
+ const withBreeders = { ...base, horses: [...base.horses, ...breeders] };
+ assert.equal(withBreeders.horses.filter(h => !h.retired).length, 3);
+ const mares = breeders.filter(h => h.sex === '牝').length;
+ assert.equal(broodmares(withBreeders).length - broodmares(base).length, mares);
+ assert.equal(ownStallions(withBreeders).length, breeders.length - mares);
+ // アイテム：10連の保証、エサの効果、調教券で有料調教が無料・取り消すと券が戻る
+ assert.ok(drawItems(10, () => 0.99).some(i => i.rarity >= 1));
+ const id = base.horses[0].id;
+ let game = receiveItems({ ...base, points: 0 }, ITEMS);
+ assert.equal(game.items!.carrot, 1);
+ const tired = game.horses[0].fatigue;
+ game = feedHorse(game, 'carrot', id);
+ assert.equal(game.horses[0].fatigue, Math.max(0, tired - 25));
+ assert.equal(game.items!.carrot, undefined);
+ assert.ok(feedBlock(game, 'carrot', game.horses[0]));
+ const before = game.horses[0].values;
+ game = feedHorse(game, 'royal', id);
+ assert.ok(game.horses[0].values.every((v, i) => v === Math.min(game.horses[0].potential[i], before[i] + 12) || v === before[i]));
+ assert.equal(setPremium(game, id, 3), null, '所持金0では買えない');
+ const booked = setPremium(game, id, 3, 0, true)!;
+ assert.equal(booked.points, 0);
+ assert.equal(booked.items!['ticket-3'], undefined);
+ assert.deepEqual(booked.premiumTicket, [id]);
+ const back = setPremium(booked, id, null)!;
+ assert.equal(back.points, 0);
+ assert.equal(back.items!['ticket-3'], 1);
+ assert.equal(back.premiumTicket, undefined);
+ const sold = sellHorse(booked, id);
+ assert.equal(sold.items!['ticket-3'], 1);
+ const hurt = { ...booked, horses: booked.horses.map(h => h.id === id ? { ...h, injury: 3 } : h) };
+ const after = advance(hurt, 1, id, seeded('t'));
+ assert.equal(after.items!['ticket-3'], 1);
+ assert.ok(after.report.some(l => l.includes('調教券を返却')));
+ const done = advance(booked, 1, id, seeded('t'));
+ assert.equal(done.lastTraining!.find(l => l.id === id)!.session, premiumMenus[3].name);
+ assert.equal(done.premiumTicket, undefined);
+ // セーブ互換：新しい項目は保存・復元され、古いセーブには無くても動く
+ const loaded = migrate(JSON.parse(serialize(booked)));
+ assert.deepEqual(loaded.items, booked.items);
+ assert.deepEqual(loaded.premiumTicket, [id]);
+ assert.equal(migrate({ version: 6, game: initialGame() }).items, undefined);
+ assert.equal(migrate({ version: 6, game: { ...initialGame(), items: { carrot: 2, fake: 5, oats: -1 } } }).items!.carrot, 2);
+ assert.equal(Object.keys(migrate({ version: 6, game: { ...initialGame(), items: { carrot: 2, fake: 5, oats: -1 } } }).items!).length, 1);
+ const savedBreeders = migrate(JSON.parse(serialize(withBreeders)));
+ assert.equal(savedBreeders.horses.filter(h => h.retired).length, breeders.length);
+});
