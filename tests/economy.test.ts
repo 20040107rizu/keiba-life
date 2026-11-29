@@ -59,7 +59,7 @@ test('race prize shares, fees, jockeys and league winnings use the same race', (
  assert.equal(expansionPrice(90),180_000_000);
 });
 
-test('weekly boarding has a zero floor and three-year-olds have two calendar seasons at age 3', () => {
+test('weekly boarding has a zero floor and horses age once per season (real-horse pace)', () => {
  const game=initialGame();
  const id=game.horses[0].id;
  const next = advance(game,1,id,seeded('weekly'));
@@ -76,11 +76,10 @@ test('weekly boarding has a zero floor and three-year-olds have two calendar sea
   clock=advance(clock,1,id,random);
   activeWeeks++;
  }
- assert.deepEqual(debutSeasons,[1,2]);
+ assert.deepEqual(debutSeasons,[1]);
  assert.equal(clock.horses[0].age,11);
- assert.equal(activeWeeks,832);
- assert.equal(year(clock.time),17);
- console.log('Active career: 832 weeks / 16 seasons, forced retirement at start of season 17.');
+ assert.equal(activeWeeks,416);
+ assert.equal(year(clock.time),9);
 });
 
 test('v4 roster migration preserves custom names, IDs and existing jockey contracts', () => {
@@ -293,7 +292,7 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
  assert.deepEqual(a.horses.map(h => h.values), b.horses.map(h => h.values));
  assert.ok(c.horses.every(h => !a.horses.some(x => x.name === h.name)), '4週ごとに3頭とも入れ替わる');
  assert.equal(a.weeksLeft, PICKUP_WEEKS);
- // ピックアップは1頭ごとに別のガチャ：その馬が2%、ほかのSSRに今期のピックアップ馬は出ない
+ // ピックアップは1頭ごとに別のガチャ：その馬が0.6%（ディープ0.4%）、ほかのSSRに今期のピックアップ馬は出ない
  a.horses.forEach((p, k) => {
   const hit = drawPickup(1, 1, k, () => pickupRates(p.name).pick - 0.001)[0];
   assert.equal(hit.name, p.name);
@@ -306,7 +305,7 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
   assert.ok(drawPickup(10, 1, k, () => 0.9).some(h => h.rarity >= 1), '10連はSR以上が1頭');
  });
  // 保証枠も同じ比率：SR以上を引き直す中でピックアップ馬が出る
- const guard = drawPickup(10, 1, 2, (() => { let i = 0; return () => (i++ < 10 ? 0.9 : 0.01); })());
+ const guard = drawPickup(10, 1, 2, (() => { let i = 0; return () => (i++ < 10 ? 0.9 : 0.001); })());
  assert.equal(guard[9].name, a.horses[2].name);
  // 繁殖馬：引退馬として入り、頭数に数えず、配合の父母に出てくる
  const base = initialGame();
@@ -330,7 +329,20 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
  assert.ok(feedBlock(game, 'carrot', game.horses[0]));
  const before = game.horses[0].values;
  game = feedHorse(game, 'royal', id);
- assert.ok(game.horses[0].values.every((v, i) => v === Math.min(game.horses[0].potential[i], before[i] + 12) || v === before[i]));
+ assert.ok(game.horses[0].values.every((v, i) => v === Math.min(game.horses[0].potential[i], before[i] + 5) || v === before[i]));
+ // 秘伝の配合飼料：1頭につき1シーズン2回まで（次のシーズンにまた与えられる）
+ {
+  const { ROYAL_PER_SEASON } = await import('../lib/gacha');
+  const low = { ...game.horses[0], values: game.horses[0].potential.map(p => p - 100), royal: undefined };
+  let g2: typeof game = { ...game, horses: [low, ...game.horses.slice(1)], items: { royal: 5 } };
+  for (let n = 0; n < ROYAL_PER_SEASON; n++) { assert.equal(feedBlock(g2, 'royal', g2.horses[0]), ''); g2 = feedHorse(g2, 'royal', id); }
+  assert.deepEqual(g2.horses[0].values, low.values.map(v => v + 5 * ROYAL_PER_SEASON));
+  assert.match(feedBlock(g2, 'royal', g2.horses[0])!, /今シーズンもう/);
+  assert.throws(() => feedHorse(g2, 'royal', id));
+  assert.deepEqual(migrate(JSON.parse(serialize(g2))).horses[0].royal, g2.horses[0].royal, 'survives save/load');
+  const next = { ...g2, time: Math.floor((g2.time - 1) / 52) * 52 + 53 };
+  assert.equal(feedBlock(next, 'royal', next.horses[0]), '', 'new season resets the limit');
+ }
  assert.equal(setPremium(game, id, 3), null, '所持金0では買えない');
  const booked = setPremium(game, id, 3, 0, true)!;
  assert.equal(booked.points, 0);
@@ -533,7 +545,7 @@ test('stat ranks D〜SSS: thresholds, new horses start D〜A, SSS needs a 1150+ 
  assert.ok(g.horses[0].values.every(v => v < 1150), 'one season is not enough: ' + g.horses[0].values);
 });
 
-test('ディープインパクト is 別格 in its pickup (fixed stats, 1%), and featured horses only come from their own pickup', async () => {
+test('ディープインパクト is 別格 in its pickup (fixed stats, 0.4%), and featured horses only come from their own pickup', async () => {
  const { pickupFor, drawPickup, pickupRates, pickupNames, PICKUP_WEEKS } = await import('../lib/gacha');
  const { drawHorses, makeMarket } = await import('../lib/game');
  // ディープが出る期間を探す
@@ -549,11 +561,12 @@ test('ディープインパクト is 別格 in its pickup (fixed stats, 1%), and
  const later = t + PICKUP_WEEKS * 4;
  assert.ok(pickupNames(later).includes('ディープインパクト'));
  assert.deepEqual(pickupFor(later).horses[pickupNames(later).indexOf('ディープインパクト')].values, deep.values);
- // 排出率：ディープ 1%・ほかのSSR 2%、ほかのピックアップは 2%・1%。SSR合計はどれも3%
+ // 排出率（v16.20）：ディープ 0.4%・ほかのSSR 2.6%、ほかのピックアップは 0.6%・2.4%。SSR合計はどれも3%
  const dr = pickupRates('ディープインパクト'), or = pickupRates(pickupNames(t)[(k + 1) % 3]);
- assert.deepEqual([dr.pick, dr.ssr, dr.sr, dr.r].map(x => Math.round(x * 1000)), [10, 20, 220, 750]);
- assert.deepEqual([or.pick, or.ssr].map(x => Math.round(x * 1000)), [20, 10]);
- assert.equal(drawPickup(1, t, k, () => 0.0099)[0].name, 'ディープインパクト');
+ assert.deepEqual([dr.pick, dr.ssr, dr.sr, dr.r].map(x => Math.round(x * 1000)), [4, 26, 220, 750]);
+ assert.deepEqual([or.pick, or.ssr].map(x => Math.round(x * 1000)), [6, 24]);
+ assert.equal(drawPickup(1, t, k, () => 0.0039)[0].name, 'ディープインパクト');
+ assert.notEqual(drawPickup(1, t, k, () => 0.0041)[0].name, 'ディープインパクト');
  const otherSsr = drawPickup(1, t, k, () => 0.015)[0];
  assert.equal(otherSsr.rarity, 2);
  assert.ok(!pickupNames(t).includes(otherSsr.name));
@@ -573,7 +586,7 @@ test('ディープインパクト is 別格 in its pickup (fixed stats, 1%), and
 test('feed can be bought with money (not the riding-fee reserve) and then fed', async () => {
  const { buyFeed, FEED_PRICES, feedHorse } = await import('../lib/gacha');
  const base = { ...initialGame(), points: 2_000_000 };
- assert.deepEqual(FEED_PRICES, { carrot: 200_000, oats: 600_000, royal: 5_000_000 });
+ assert.deepEqual(FEED_PRICES, { carrot: 200_000, oats: 600_000, royal: 8_000_000 });
  const bought = buyFeed(base, 'carrot', 3);
  assert.equal(bought.points, 2_000_000 - 600_000);
  assert.equal(bought.items?.carrot, 3);
@@ -683,7 +696,7 @@ test('gacha details: per-horse / per-item drop rates sum to 100% for every gacha
    const p = pickupGachaOdds(time, k);
    assert.ok(Math.abs(sum(p) - 1) < 1e-9);
    assert.equal(p.groups[0].entries[0].name, names[k]);
-   assert.equal(p.groups[0].total, names[k] === 'ディープインパクト' ? 0.01 : 0.02);
+   assert.equal(p.groups[0].total, names[k] === 'ディープインパクト' ? 0.004 : 0.006);
    assert.equal(p.groups[1].entries.length, 18, 'other SSR = the 18 normal SSR names');
   }
  }

@@ -136,6 +136,7 @@ function sanitizeHorse(raw: unknown, index: number): Horse | null {
     ...(appearance ? { appearance } : {}),
     id: str(raw.id, 'horse-' + index),
     ...(typeof raw.ageDue === 'number' ? { ageDue: raw.ageDue } : {}),
+    ...(isObject(raw.royal) && typeof raw.royal.season === 'number' && typeof raw.royal.count === 'number' ? { royal: { season: raw.royal.season, count: Math.max(0, Math.floor(raw.royal.count)) } } : {}),
     name: str(raw.name, '名無しの馬'),
     ...(typeof raw.purchasePrice === 'number' && raw.purchasePrice > 0 ? {purchasePrice:raw.purchasePrice} : {}),
     ...(raw.customName === true ? { customName: true } : {}),

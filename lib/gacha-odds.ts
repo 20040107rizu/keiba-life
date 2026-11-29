@@ -36,7 +36,7 @@ export function horseGachaOdds(time: number): GachaOdds {
   };
 }
 
-/** k 番目のピックアップガチャ：その馬（別格は1%）・ほかのSSR（通常SSRの馬名。ピックアップの12頭は出ない）・SR・R */
+/** k 番目のピックアップガチャ：その馬（0.6%、別格は0.4%）・ほかのSSR（通常SSRの馬名。ピックアップの12頭は出ない）・SR・R */
 export function pickupGachaOdds(time: number, k: number): GachaOdds {
   const names = pickupNames(time), name = names[Math.max(0, Math.min(names.length - 1, k))];
   const rate = pickupRates(name);

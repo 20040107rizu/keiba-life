@@ -26,7 +26,13 @@ export const STAT_SOFT = 1150;
 export const STAT_GAUGE = 1300;
 /** 成長限界の逓減：1150 までそのまま、超えた分は対数で縮める（上限なし。生の 1280→約1219、1400→約1243） */
 export const softCeiling = (raw: number) => raw <= STAT_SOFT ? raw : STAT_SOFT + 60 * Math.log(1 + (raw - STAT_SOFT) / 60);
+/**
+ * 加齢：実際の競走馬と同じく、新しいシーズン（第1週）に全頭そろって1歳（v16.20。それまでは入厩から104週ごと）。
+ * HORSE_AGE_WEEKS・Horse.ageDue は古いセーブとの互換のため残しているが、加齢には使わない
+ */
 export const HORSE_AGE_WEEKS = 104;
+/** 次の加齢（新シーズン）までの週数 */
+export const weeksToNextAge = (time: number) => Math.floor((Math.max(1, time) - 1) / 52) * 52 + 53 - time;
 export const RETIRE_AGE = 11;
 
 
@@ -48,6 +54,8 @@ export type HorseAppearance = { coat?: number; blaze?: number; hood?: string; si
 export type Horse = {
   appearance?: HorseAppearance;
   id: string; name: string; customName?: boolean; purchasePrice?: number; age: number; ageDue?: number; sex: string;
+  /** 秘伝の配合飼料を与えたシーズンと回数（なければ0回） */
+  royal?: { season: number; count: number };
   /** 能力値（stats の順、0〜1200） */
   values: number[];
   /** 能力ごとの成長限界 */
@@ -458,10 +466,9 @@ export function advance(game: Game, count: number, planHorse: string, random: Ra
     time++;
     const raceWeek = races.some(r => r.week === week(time));
     horses = horses.map(h => {
-      const due = h.ageDue ?? time + HORSE_AGE_WEEKS;
-      const aged = !isFoal(h) && time >= due;
+      // 新シーズン（第1週）になったら1歳（育成牧場の仔馬は入厩まで据え置き）
+      const aged = !isFoal(h) && week(time) === 1;
       const age = h.age + Number(aged);
-      if (aged) h = { ...h, ageDue: due + HORSE_AGE_WEEKS };
       if (h.retired || age >= RETIRE_AGE) return { ...h, age, retired: true };
       const session = i === 0 ? sessions.get(h.id) : undefined;
       if (i === 0) kinds.set(h.id, h.foalUntil !== undefined ? 'nursery' : h.injury ? 'rest' : session ? session.kind : dominantKind(game.plans[h.id] ?? defaultPlan));

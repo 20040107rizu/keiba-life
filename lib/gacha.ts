@@ -1,7 +1,7 @@
 // lib/gacha.ts
 // ガチャの種類：新馬ガチャ（game.ts の drawHorses）・ピックアップガチャ（3頭それぞれ別のガチャ）・繁殖馬ガチャ・アイテムガチャ
 import { BROODMARE_MAX_AGE } from './breeding';
-import { GACHA_CEILING_BONUS, SSS_CEILING_MAX, capSssCeiling, GACHA_RATES, HORSE_AGE_WEEKS, PICKUP_COUNT, PICKUP_WEEKS, addItem, softCeiling, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, pickupNames, pickupPeriod, type Game, type Horse } from './game';
+import { GACHA_CEILING_BONUS, SSS_CEILING_MAX, capSssCeiling, GACHA_RATES, HORSE_AGE_WEEKS, PICKUP_COUNT, PICKUP_WEEKS, addItem, softCeiling, gachaBase, gachaHorse, isRacing, makeAptitude, makeHorse, pickupNames, pickupPeriod, year, type Game, type Horse } from './game';
 import { clamp, seeded } from './random';
 import { horseNames } from './roster';
 
@@ -10,14 +10,18 @@ const rollRarity = (random: () => number, ssr: number, sr: number) => { const r 
 
 // ───────── ピックアップガチャ（1頭ごとに別のガチャ） ─────────
 export { PICKUP_COUNT, PICKUP_WEEKS, pickupNames };
-/** ピックアップは1頭ごとに別のガチャ：その馬 2%・ほかのSSR 1%（SSR合計は通常と同じ3%）・SR 22%・R 75% */
-export const PICKUP_RATES = { pick: 0.02, ssr: GACHA_RATES.ssr - 0.02, sr: GACHA_RATES.sr };
 /**
- * 別格の馬：ピックアップされたときは決まった能力で、排出率は1%（ほかのSSR 2%、SSR合計は3%のまま）。
+ * ピックアップは1頭ごとに別のガチャ：その馬 0.6%（平均約167回に1回）・ほかのSSR 2.4%（SSR合計は通常と同じ3%）・SR 22%・R 75%。
+ * v16.20 で 2% → 0.6%（約50回 → 約167回）。天井はない
+ */
+export const PICKUP_PICK_RATE = 0.006;
+export const PICKUP_RATES = { pick: PICKUP_PICK_RATE, ssr: GACHA_RATES.ssr - PICKUP_PICK_RATE, sr: GACHA_RATES.sr };
+/**
+ * 別格の馬：ピックアップされたときは決まった能力で、排出率は0.4%（平均250回に1回。ほかのSSR 2.6%、SSR合計は3%のまま。v16.20 で 1% → 0.4%）。
  * 能力の順は [スピード, スタミナ, パワー, 瞬発力, 根性, 賢さ]、適性は [短距離, マイル, 中距離, 長距離, 芝, ダート]
  */
 export const SPECIAL_PICKUPS: Record<string, { values: number[]; potential: number[]; apt: number[]; style: number; growth: number; rate: number }> = {
-  'ディープインパクト': { values: [820, 780, 740, 880, 760, 760], potential: [1250, 1230, 1210, 1250, 1220, 1210], apt: [3, 6, 7, 7, 7, 2], style: 3, growth: 1, rate: 0.01 },
+  'ディープインパクト': { values: [820, 780, 740, 880, 760, 760], potential: [1250, 1230, 1210, 1250, 1220, 1210], apt: [3, 6, 7, 7, 7, 2], style: 3, growth: 1, rate: 0.004 },
 };
 /** v16.18 までのディープの成長限界（上限1200のころ）。セーブにこの値のまま残っていれば読み込み時に今の値へ */
 export const OLD_DEEP_POTENTIAL = [1200, 1180, 1160, 1200, 1170, 1160];
@@ -154,7 +158,7 @@ export const ITEMS: ItemDef[] = [
   { id: 'oats', name: '高級オーツ麦', rarity: 1, kind: 'feed', effect: '調子が1段階上がり、疲労が10%減る' },
   { id: 'ticket-0', name: '坂路調教券', rarity: 1, kind: 'ticket', effect: '外厩の坂路調教（60万円）が1回無料' },
   { id: 'ticket-2', name: '併せ馬調教券', rarity: 1, kind: 'ticket', effect: 'トップ調教師との併せ馬（180万円）が1回無料' },
-  { id: 'royal', name: '秘伝の配合飼料', rarity: 2, kind: 'feed', effect: '全能力が12ずつ上がる（成長限界まで）' },
+  { id: 'royal', name: '秘伝の配合飼料', rarity: 2, kind: 'feed', effect: '全能力が5ずつ上がる（成長限界まで・1頭につき1シーズン2回まで）' },
   { id: 'ticket-3', name: '海外遠征券', rarity: 2, kind: 'ticket', effect: '海外短期遠征（450万円）が1回無料' },
 ];
 /** アイテム：SSR 5%・SR 25%・R 70%。同じランクの中は均等。10連はSR以上が1つ以上 */
@@ -179,10 +183,15 @@ export function receiveItems(game: Game, items: ItemDef[]): Game {
 
 // ───────── エサ屋（お金で買う） ─────────
 /**
- * エサの値段（1個）。にんじん 20万・オーツ麦 60万・秘伝の配合飼料 500万円。
+ * エサの値段（1個）。にんじん 20万・オーツ麦 60万・秘伝の配合飼料 800万円（v16.20 で 500万→800万）。
  * アイテムガチャ（1連50万・10連450万）より割高にして、ガチャの価値を残す（配合飼料は成長限界までしか伸びない）
  */
-export const FEED_PRICES: Record<string, number> = { carrot: 200_000, oats: 600_000, royal: 5_000_000 };
+export const FEED_PRICES: Record<string, number> = { carrot: 200_000, oats: 600_000, royal: 8_000_000 };
+/** 秘伝の配合飼料（v16.20 で弱く）：全能力 +5（成長限界まで）、1頭につき1シーズン2回まで（お金で能力を買い続けられないように） */
+export const ROYAL_GAIN = 5;
+export const ROYAL_PER_SEASON = 2;
+/** その馬に今シーズン与えた配合飼料の数（シーズンが変わると0） */
+export const royalUsed = (horse: Horse, time: number) => (horse.royal && horse.royal.season === year(time) ? horse.royal.count : 0);
 export const FEED_BUY_MAX = 99;
 /** エサを買う。reserved（騎乗手当の予約分）は使わない。買えないときは例外 */
 export function buyFeed(game: Game, itemId: string, count: number, reserved = 0): Game {
@@ -203,6 +212,7 @@ export function feedBlock(game: Game, itemId: string, horse: Horse | undefined):
   if (itemId === 'carrot' && horse.fatigue <= 0) return horse.name + 'は疲れていません。';
   if (itemId === 'oats' && horse.form >= 4 && horse.fatigue <= 0) return horse.name + 'はすでに絶好調です。';
   if (itemId === 'royal' && horse.values.every((v, i) => v >= horse.potential[i])) return horse.name + 'は成長限界に達しています。';
+  if (itemId === 'royal' && royalUsed(horse, game.time) >= ROYAL_PER_SEASON) return horse.name + 'には今シーズンもう与えられません（1シーズン' + ROYAL_PER_SEASON + '回まで）。';
   return '';
 }
 /** エサを与える（効果はすぐに出る）。与えられないときは例外 */
@@ -213,6 +223,6 @@ export function feedHorse(game: Game, itemId: string, horseId: string): Game {
   const fed: Horse =
     itemId === 'carrot' ? { ...horse, fatigue: Math.max(0, horse.fatigue - 25) } :
     itemId === 'oats' ? { ...horse, form: Math.min(4, horse.form + 1), fatigue: Math.max(0, horse.fatigue - 10) } :
-    { ...horse, values: horse.values.map((v, i) => Math.max(v, Math.min(horse.potential[i], v + 12))) };
+    { ...horse, values: horse.values.map((v, i) => Math.max(v, Math.min(horse.potential[i], v + ROYAL_GAIN))), royal: { season: year(game.time), count: royalUsed(horse, game.time) + 1 } };
   return { ...game, items: addItem(game.items, itemId, -1), horses: game.horses.map(h => (h.id === horseId ? fed : h)) };
 }

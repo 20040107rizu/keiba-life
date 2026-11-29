@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, Bandage, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
-import { STAT_GAUGE, classCondition, prizeFor, HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
+import { weeksToNextAge, STAT_GAUGE, classCondition, prizeFor, HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { breederGachaPrice, expandedCap, expansionPrice, formatYen, gachaPrice, itemGachaPrice, MAX_STABLE_CAP } from '../lib/economy';
-import { ITEMS, buyFeed, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
+import { ITEMS, ROYAL_PER_SEASON, royalUsed, buyFeed, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
 import { saleQuote, sellHorse, sellHorses } from '../lib/horse-sale';
 import { applyBulkFeed, applyBulkPremium } from '../lib/bulk';
 import { BulkCare } from './bulk-care';
@@ -684,7 +684,7 @@ export default function Page(){
    </>}
    {view==='horse'&&<>
     <section className="horse-detail"><HorsePhoto horse={horse} detail/><div><Grade level={horse.level}/> <RankBadge horse={horse}/><h1>{horse.name}</h1><p>{ageLabel(horse)} {horse.sex} · {appearanceOf(horse).coat[0]} · {horse.wins}勝 {horse.retired?'· '+retiredLabel(horse):''}</p></div></section>
-    <p className="muted">シーズン{year(state.time)}（{year(state.time)}年目） · 馬は2シーズンで1歳{!isFoal(horse)&&horse.ageDue?' · 次の加齢はあと'+Math.max(0,horse.ageDue-state.time)+'週':''}</p>
+    <p className="muted">シーズン{year(state.time)}（{year(state.time)}年目） · 毎シーズン第1週に1歳{!isFoal(horse)&&!horse.retired?' · 次の加齢はあと'+weeksToNextAge(state.time)+'週':''}</p>
     <div className="actions"><button className="button outline" onClick={()=>setRename(horse.name)}><Pencil size={16}/>名前を変更</button><button className="button outline" onClick={()=>setHistoryHorse(horse)}><Trophy size={16}/>出走履歴・結果</button></div>
     {isFoal(horse)&&<section className="card"><h2><Sparkles size={19}/> 育成牧場で成長中</h2><p>デビューまであと <strong>{Math.max(0,(horse.foalUntil??0)-state.time)}週</strong>（{'第'+year(horse.foalUntil??0)+'年 第'+week(horse.foalUntil??0)+'週'}に入厩）。育成中は疲労・ケガなしで少しずつ能力が伸びます。</p></section>}
     <section className="card"><h2><Activity size={19}/> 能力値</h2><div className="stat stat-head" aria-hidden="true"><span/><span/><span>今</span><span>成長予想</span></div>{stats.map((s,i)=><div className="stat ranked" key={s}><b>{s}</b><Meter value={horse.values[i]} max={STAT_GAUGE}/><strong><StatRank value={horse.values[i]}/><span>{horse.values[i]}</span></strong><small className="stat-goal" title={'成長予想 '+horse.potential[i]}><StatRank value={horse.potential[i]} small/>{horse.potential[i]}</small></div>)}</section>
@@ -721,7 +721,7 @@ export default function Page(){
      <p className="muted">与えるとすぐに効きます。エサはここで買えるほか、アイテムガチャでも出ます。</p>
      {!ITEMS.some(i=>i.kind==='feed'&&state.items?.[i.id])&&<p className="muted">いま持っているエサはありません。</p>}
      <div className="feed-list">{ITEMS.filter(i=>i.kind==='feed'&&state.items?.[i.id]).map(item=>{const block=feedBlock(state,item.id,horse);return <button key={item.id} className={'feed-option r'+item.rarity} disabled={!!block} onClick={()=>giveFeed(item.id)}>
-      <span className="row"><strong>{item.name}を与える</strong><span className="price">×{state.items?.[item.id]}</span></span><small>{block||item.effect}</small></button>;})}</div>
+      <span className="row"><strong>{item.name}を与える</strong><span className="price">×{state.items?.[item.id]}</span></span><small>{block||item.effect}{!block&&item.id==='royal'?' · 今シーズンあと'+(ROYAL_PER_SEASON-royalUsed(horse,state.time))+'回':''}</small></button>;})}</div>
      <FeedShop game={state} reserved={ridingFees} onBuy={purchaseFeed}/>
     </section>}
     <section className="card"><h2>メニューと能力変動</h2><div className="menu-grid">{menus.map(m=><div key={m.name}><strong>{m.name}</strong><small>{m.gain.map((v,i)=>v?stats[i]+' +'+v:'').filter(Boolean).join('、')||'疲労とケガの回復'}</small><small>疲労 {m.fatigue>0?'+':''}{m.fatigue} / 負傷リスク {m.risk===0?'なし':m.risk>.01?'中':'低'}</small></div>)}</div></section>
