@@ -121,7 +121,7 @@ export default function Page(){
  })();},[]);
  useEffect(()=>{const t=setTimeout(()=>setBootDone(true),1700);return ()=>clearTimeout(t);},[]);
  useEffect(()=>{
-  if(process.env.NODE_ENV==='production'&&'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  if(process.env.NODE_ENV==='production'&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(reg=>{const up=()=>{if(document.visibilityState==='visible')void reg.update().catch(()=>{});};document.addEventListener('visibilitychange',up);}).catch(()=>{});
  },[]);
  const others=friends.filter(f=>f.userId!==online?.profile.userId);
  const buildCard=(g:Game,r:Race):Card=>withFriends(g,r,cardFor(g,r),online?.league&&leagueProgress(g).eligible?others:[]);

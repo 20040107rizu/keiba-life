@@ -1,4 +1,4 @@
-const cacheName = 'keiba-life-v8-gacha-paddock';
+const cacheName = 'keiba-life-v9-ownbet-pickup';
 const core = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/hero.webp', '/horse-0.webp', '/horse-1.webp', '/horse-2.webp', '/racehorse.webp', '/grandstand.webp', '/gacha-stable.webp', '/race-woodland.webp', '/trainer.webp'];
 self.addEventListener('install', event => {
  event.waitUntil((async () => {
@@ -23,7 +23,7 @@ self.addEventListener('fetch', event => {
  const url = new URL(event.request.url);
  if (url.pathname.startsWith('/video/') || url.origin !== location.origin || event.request.method !== 'GET') return;
  if (event.request.mode === 'navigate') {
-  event.respondWith(fetch(event.request).catch(() => caches.match('/')));
+  event.respondWith(fetch(event.request, { cache: 'no-store' }).catch(() => caches.match('/')));
  } else if (url.pathname.startsWith('/horses/')) {
   event.respondWith((async () => {
    const cache = await caches.open(cacheName);
