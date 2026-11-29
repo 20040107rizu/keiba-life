@@ -432,7 +432,6 @@ export default function Page(){
  const unread=inbox.items.filter(item=>!item.read).length;
 
  const weeksLeft=targetRace?(targetRace.week-week(state.time)+52)%52:0;
- const trainingTodo=!readyToAdvance&&state.horses.some(h=>!h.retired&&!isFoal(h)&&!h.injury);
  const registerTodo=!!currentRace&&!currentCard?.registered&&state.horses.some(h=>eligible(h,currentRace));
  const marketNew=state.market.length>0&&marketSeen!==state.time;
  const cupTodo=!!online?.profile&&!cupEntered[cupRaceAt(serverNow())]&&state.horses.some(cupEligible);
@@ -717,7 +716,7 @@ export default function Page(){
       <SideTile label="通知" color="#e8890c" icon={<Bell size={25}/>} badge={unread>0} onClick={()=>go('inbox')} ariaLabel={unread?'通知（未読'+unread+'件）':'通知'}/>
       <SideTile label="戦績" color="#1f6fd0" icon={<Medal size={25}/>} onClick={()=>go('rank')}/>
       <SideTile label="厩舎" color="#2a9a4a" icon={<Warehouse size={25}/>} badge={stableAlert} badgeIcon={<Bandage size={14} strokeWidth={2.6}/>} badgeLabel="ケガをしている馬がいます" onClick={()=>{setStableTab('own');go('stable');}}/>
-      <SideTile label="調教" color="#d9382f" icon={<Zap size={25}/>} badge={trainingTodo} onClick={()=>openHorse(state.horses.find(h=>!h.retired&&!isFoal(h))??horse,'training')}/>
+      <SideTile label="調教" color="#d9382f" icon={<Zap size={25}/>} onClick={()=>openHorse(state.horses.find(h=>!h.retired&&!isFoal(h))??horse,'training')}/>
       <SideTile label="配合" color="#d6477f" icon={<Dna size={25}/>} onClick={()=>{setStableTab('breed');go('stable');}}/>
      </div>
      <div className="side-col right">
@@ -933,7 +932,7 @@ export default function Page(){
     <button className="bar-next" data-coach="week" disabled={view==='watch'} onClick={()=>{if(locked){setRaceChoice(locked);go('races');notify('購入済みの馬券があります。先にレースを開催しましょう。');return;}moveTime(false);}}><Silhouette tone={{r:255,g:255,b:255,a:0.22}} className="next-sil"/><span className="bar-text"><strong>次の週へ</strong><small>{view==='watch'?'結果を確認してから':locked?'先に馬券を精算':'調教して1週進む'}</small></span><ArrowRight size={20} strokeWidth={3}/></button>
    </div>
    </>}
-   <nav className="bottom" aria-label="メインナビゲーション"><div>{tabs.map(([key,label,Icon])=><button key={key} data-coach-nav={key} className={activeTab===key?'current':''} aria-current={activeTab===key?'page':undefined} onClick={()=>{if(key==='training'){const first=state.horses.find(h=>!h.retired&&!isFoal(h));if(first)openHorse(first,'training');else{setStableTab('own');go('stable');notify('調教できる現役馬がいません。');}return;}if(key==='stable')setStableTab('own');if(key==='bet')setRaceChoice(currentRace);go(key);}}><Icon size={20} strokeWidth={2}/><span>{label}</span>{key==='training'&&trainingTodo&&<em className="nav-badge" aria-label="未確定の調教あり">!</em>}</button>)}</div></nav>
+   <nav className="bottom" aria-label="メインナビゲーション"><div>{tabs.map(([key,label,Icon])=><button key={key} data-coach-nav={key} className={activeTab===key?'current':''} aria-current={activeTab===key?'page':undefined} onClick={()=>{if(key==='training'){const first=state.horses.find(h=>!h.retired&&!isFoal(h));if(first)openHorse(first,'training');else{setStableTab('own');go('stable');notify('調教できる現役馬がいません。');}return;}if(key==='stable')setStableTab('own');if(key==='bet')setRaceChoice(currentRace);go(key);}}><Icon size={20} strokeWidth={2}/><span>{label}</span></button>)}</div></nav>
   </div>
  </div>;
 }
