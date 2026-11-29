@@ -646,3 +646,22 @@ test('pickup horses other than ディープインパクト have at most 4 SSS (1
  assert.notEqual(out[4], out[5]);
  assert.deepEqual(capPickupCeiling([1200, 1100, 1180, 1170, 1160, 900], [700, 700, 700, 700, 700, 700], 'pickup-y'), [1200, 1100, 1180, 1170, 1160, 900]);
 });
+
+test('normal SSR gacha horses (新馬ガチャ and the other-SSR slot of pickups) have at most 4 SSS ceilings, lowered ones vary', async () => {
+ const { gachaHorse, drawHorses } = await import('../lib/game');
+ const { drawPickup, PICKUP_WEEKS } = await import('../lib/gacha');
+ let five = 0, lowered = 0;
+ const check = (h: { potential: number[]; values: number[]; rarity: number }) => {
+  if (h.rarity !== 2) return;
+  const high = h.potential.filter(p => p >= 1150).length;
+  assert.ok(high <= 4, h.potential.join(','));
+  h.potential.forEach((p, i) => assert.ok(p >= h.values[i]));
+  const ss = h.potential.filter(p => p >= 1100 && p < 1150);
+  if (high === 4 && ss.length >= 2) { lowered++; if (new Set(ss).size === ss.length) five++; }
+ };
+ for (let i = 0; i < 4000; i++) check(gachaHorse(2));
+ for (let i = 0; i < 400; i++) drawHorses(10, 1 + (i % 40) * PICKUP_WEEKS).forEach(check);
+ // ピックアップガチャの「ほかのSSR」枠（r が排出率の直後＝SSR）
+ for (let i = 0; i < 2000; i++) { let first = true; check(drawPickup(1, 1 + (i % 40) * PICKUP_WEEKS, i % 3, () => { if (first) { first = false; return 0.025; } return Math.random(); })[0]); }
+ assert.ok(lowered > 100 && five > 0, 'caps were applied with distinct SS values');
+});

@@ -194,12 +194,34 @@ export function makeMarket(time: number) {
 /** セリ価格（ランク別）：R 200万 / SR 500万 / SSR 1,500万 */
 export const marketPrices = [2_000_000, 5_000_000, 15_000_000];
 
-/** ガチャ産の馬をランク指定で1頭作る（exclude の馬名は避ける） */
+/** 成長限界がSSS（1150以上）になってよい能力の数（新馬ガチャのSSR・ディープ以外のピックアップ馬） */
+export const SSS_CEILING_MAX = 4;
+const SSS_CEILING = 1150;
+/**
+ * 成長限界のSSS（1150以上）を最大4つに整える。高い順に4つを残し（同じ値なら今の能力が高い方）、
+ * 残りは 1100〜1145 の SS に下げる（1頭の中で同じ値に揃えない）
+ */
+export function capSssCeiling(potential: number[], values: number[], random: () => number = Math.random) {
+  const high = potential.map((p, i) => [p, i] as const).filter(([p]) => p >= SSS_CEILING)
+    .sort((a, b) => b[0] - a[0] || values[b[1]] - values[a[1]] || a[1] - b[1]);
+  if (high.length <= SSS_CEILING_MAX) return [...potential];
+  const out = [...potential], used = new Set<number>();
+  for (const [, i] of high.slice(SSS_CEILING_MAX)) {
+    let v = 1100 + Math.floor(random() * 46);
+    while (used.has(v)) v = v >= 1145 ? 1100 : v + 1;
+    used.add(v);
+    out[i] = Math.max(values[i], Math.min(SSS_CEILING - 5, v));
+  }
+  return out;
+}
+
+/** ガチャ産の馬をランク指定で1頭作る（exclude の馬名は避ける。SSRは成長限界SSSを最大4つ） */
 export function gachaHorse(quality: number, exclude?: string | Iterable<string>): Horse {
   const skip = new Set(typeof exclude === 'string' ? [exclude] : exclude ?? []);
   const left = horseNames[quality].filter(n => !skip.has(n));
   const names = left.length ? left : horseNames[quality];
-  return makeHorse(crypto.randomUUID(), names[Math.floor(Math.random() * names.length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
+  const horse = makeHorse(crypto.randomUUID(), names[Math.floor(Math.random() * names.length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
+  return quality >= 2 ? { ...horse, potential: capSssCeiling(horse.potential, horse.values) } : horse;
 }
 export function drawHorse(minQuality = 0, exclude?: Iterable<string>): Horse {
   const roll = Math.random();
