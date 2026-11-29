@@ -2,6 +2,7 @@
 import { classes } from '../lib/races';
 import { HorsePortrait } from './horse-art';
 import type { Entry, Horse, Silks } from '../lib/game';
+import { statRank } from '../lib/stat-rank';
 
 export const amount=(n:number)=>n.toLocaleString('ja-JP');
 export const rail=['#fff','#182023','#d83739','#2254a1','#f0ce31','#218340','#e97825','#e880a3'];
@@ -29,3 +30,25 @@ export function OwnBand({ entry, name, jockey, inline }: { entry: { number: numb
   const f = ((entry.frame || entry.number) - 1) % 8;
   return <div className={'own-band' + (inline ? ' inline' : '')}><b>自分の馬 出走</b><i style={{ background: rail[f], color: f === 0 || f === 4 ? '#141f2a' : '#fff' }}>{entry.number}</i><strong>{name}</strong>{jockey && <small>{jockey}</small>}</div>;
 }
+
+/** 能力値のランク（D〜SSS）。レア度（R/SR/SSR）の札とは形を変え、斜体の文字を角丸の四角に入れる */
+export function StatRank({ value, small }: { value: number; small?: boolean }) {
+  const label = statRank(value);
+  return <span className={'stat-rank sr-' + label.toLowerCase() + (small ? ' small' : '')} title={'ランク' + label} aria-label={'ランク' + label}>{label}</span>;
+}
+
+/**
+ * 能力の「今」と「成長予想」（成長限界 potential。毎週鍛えると約2年でここまで伸びる）を並べる表。
+ * ガチャの表紙（ピックアップ）と結果画面で使う
+ */
+export function GrowthStats({ horse, className }: { horse: Horse; className?: string }) {
+  return <table className={'growth-stats' + (className ? ' ' + className : '')}>
+    <thead><tr><th scope="col"><span className="sr-only">能力</span></th><th scope="col">今</th><th scope="col">成長予想</th></tr></thead>
+    <tbody>{STAT_LABELS.map((label, i) => <tr key={label}>
+      <th scope="row">{label}</th>
+      <td><StatRank value={horse.values[i]} small /><span>{horse.values[i]}</span></td>
+      <td><StatRank value={horse.potential[i]} small /><span>{horse.potential[i]}</span></td>
+    </tr>)}</tbody>
+  </table>;
+}
+const STAT_LABELS = ['スピード', 'スタミナ', 'パワー', '瞬発力', '根性', '賢さ'];

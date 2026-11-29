@@ -9,7 +9,7 @@ import { GACHA_RATES, aptitudes, rarity, stats, styles, types, type Entry, type 
 import { classes, type Race } from '../lib/races';
 import { HorsePortrait, appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
 import { Sheet } from './stable-updates';
-import { rail } from './ui';
+import { GrowthStats, rail } from './ui';
 
 /* ───────── 馬のシルエット（レース中継と同じ走りの素材から作る） ───────── */
 type Tone = 'gold' | { r: number; g: number; b: number; a: number };
@@ -220,7 +220,7 @@ function PickupArt({ horse, weeksLeft, k }: { horse: Horse; weeksLeft: number; k
     <div className="pk-card">
       <p className="pk-title"><b className="pk-rank">{rarity[horse.rarity]}</b><strong>{horse.name}</strong></p>
       <small>{horse.sex}・{styles[horse.style]}・{bestApt(horse)}</small>
-      <dl>{stats.map((label, i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
+      <GrowthStats horse={horse} className="pk-growth" />
     </div>
   </div>;
 }

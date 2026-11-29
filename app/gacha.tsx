@@ -5,6 +5,7 @@ import { rarity, stats, styles, type Horse } from '../lib/game';
 import { appearanceOf, HorsePortrait } from './horse-art';
 import { breederRole } from '../lib/gacha';
 import { formatYen } from '../lib/economy';
+import { GrowthStats, StatRank } from './ui';
 
 /** 結果画面での売却：price は今の売却額（売却済み・売れない馬は null）。over は厩舎の上限を超えている頭数 */
 export type GachaSale = { price: (h: Horse) => number | null; sell: (ids: string[]) => void; over: number };
@@ -130,13 +131,13 @@ export function Gacha({ horses, onClose, title = '新馬ガチャ', breeder = fa
    </button>
    {stage === 4 && <div className="gacha-result" aria-live="polite">
     <p>{breeder ? breederRole(horse) + ' · ' + horse.age + '歳 · ' : horse.sex + ' · '}{appearanceOf(horse).coat[0]} · {styles[horse.style]}</p>
-    <dl>{stats.map((label,i) => <div key={label}><dt>{label}</dt><dd>{horse.values[i]}</dd></div>)}</dl>
+    <GrowthStats horse={horse} className="gacha-growth"/>
     {sale && <div className="gacha-sale-row">{saleButton(horse)}</div>}
    </div>}
    <footer className="gacha-actions"><button className="button outline" onClick={skip}>スキップ</button><button className="button gold-button" onClick={advance}>{stage < 4 ? '登場を見る' : index + 1 < horses.length ? '次の馬へ' : '結果を見る'}</button></footer>
   </> : <>
    {sale && sale.over > 0 && <p className="gacha-over">厩舎の上限を{sale.over}頭超えています。ここで売却するか、厩舎を拡張してください。</p>}
-   <ul className="gacha-summary">{horses.map(h => <li key={h.id} className={sale && sale.price(h) == null ? 'sold' : ''}><HorsePortrait horse={h}/><span><b className={'gacha-label-'+h.rarity}>{rarity[h.rarity]}</b> {h.name}{breeder ? '（' + breederRole(h) + '）' : ''}<small>{stats.slice(0,2).map((label,i)=>label+' '+h.values[i]).join(' · ')} · 根性 {h.values[4]}</small></span>{saleButton(h)}</li>)}</ul>
+   <ul className="gacha-summary">{horses.map(h => <li key={h.id} className={sale && sale.price(h) == null ? 'sold' : ''}><HorsePortrait horse={h}/><span><b className={'gacha-label-'+h.rarity}>{rarity[h.rarity]}</b> {h.name}{breeder ? '（' + breederRole(h) + '）' : ''}<small className="gacha-ranks">{stats.map((label,i)=><span key={label} title={label+' '+h.values[i]+' → 成長予想 '+h.potential[i]}>{label.slice(0,2)}<StatRank value={h.values[i]} small/><i>→</i><StatRank value={h.potential[i]} small/></span>)}</small></span>{saleButton(h)}</li>)}</ul>
    <footer className="gacha-actions">{rs.length > 1 && <button className="button outline" onClick={sellRs}>Rをまとめて売却<small>{rs.length}頭 · {formatYen(rTotal, true)}</small></button>}<button className="button gold-button" onClick={onClose}>{breeder ? '配合へ' : '厩舎へ'}</button></footer>
   </>}
  </dialog>;

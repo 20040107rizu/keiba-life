@@ -1098,3 +1098,68 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 /* 厩舎ボタンのケガ表示（絆創膏）：赤丸の大きさ・位置は「!」と同じ */
 .tile-badge.icon svg{display:block;width:15px;height:15px;color:#fff;transform:rotate(-45deg)}
 .condition svg.lucide-bandage{transform:rotate(-45deg)}
+
+/* ───────── 能力ランク D〜SSS（lib/stat-rank.ts）。レア度 R/SR/SSR の札とは別の形：斜体の文字を角丸の四角に ───────── */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.stat-rank{position:relative;display:inline-grid;place-items:center;min-width:24px;height:20px;padding:0 4px;border-radius:5px;font-style:italic;font-weight:900;font-size:12px;line-height:1;letter-spacing:-.05em;color:#fff;font-family:"Arial Black","Noto Sans JP",sans-serif;vertical-align:middle;flex:none;overflow:hidden;text-shadow:0 1px 0 #0004}
+.stat-rank.small{min-width:19px;height:16px;font-size:10px;padding:0 3px;border-radius:4px}
+.sr-d{background:#8d969b}
+.sr-c{background:#3e9a55}
+.sr-b{background:#2d6fd2}
+.sr-a{background:#8a46d4}
+.sr-s{background:linear-gradient(160deg,#fde58a,#d99a12);color:#4a3000;text-shadow:0 1px 0 #fff6}
+.sr-ss{background:linear-gradient(160deg,#ff9a3c,#e3242b);box-shadow:inset 0 0 0 1.5px #ffd35a}
+.sr-sss{background:linear-gradient(90deg,#ff3b3b,#ff9d1c,#ffe23a,#38d66b,#28c3ff,#5a6cff,#c04bff,#ff3b3b);background-size:300% 100%;animation:sr-rainbow 2.6s linear infinite,sr-glow 1.6s ease-in-out infinite alternate;box-shadow:0 0 0 1.5px #fff,0 0 8px 1px #ff6bd6b0;text-shadow:0 1px 1px #000a,0 0 3px #0008;min-width:34px}
+.stat-rank.small.sr-sss{min-width:28px}
+.sr-sss:after{content:"";position:absolute;inset:-2px auto -2px -60%;width:45%;background:linear-gradient(100deg,transparent,#fffc,transparent);transform:skewX(-20deg);animation:sr-shine 2.2s ease-in-out infinite}
+@keyframes sr-rainbow{to{background-position:300% 0}}
+@keyframes sr-glow{from{box-shadow:0 0 0 1.5px #fff,0 0 5px 0 #ff6bd680}to{box-shadow:0 0 0 1.5px #fff,0 0 12px 3px #7ad7ffc0}}
+@keyframes sr-shine{0%,55%{left:-60%}100%{left:130%}}
+@media (prefers-reduced-motion:reduce){.sr-sss,.sr-sss:after{animation:none}.sr-sss:after{display:none}}
+
+/* 馬の詳細の能力値：名前・ゲージ・今（ランク＋値）・成長予想 */
+.stat.ranked,.stat.stat-head{grid-template-columns:62px minmax(0,1fr) 68px 60px;gap:6px}
+.stat.stat-head{font-size:10px;font-weight:800;color:var(--muted);margin-bottom:-6px}
+.stat.stat-head span{text-align:right}
+.stat.ranked strong{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-variant-numeric:tabular-nums}
+.stat-goal{display:flex;align-items:center;justify-content:flex-end;gap:3px;color:var(--muted);font-size:11px;font-weight:750;font-variant-numeric:tabular-nums}
+.screens-preview .stat strong,.card .stat strong:has(.stat-rank){display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.stat:has(strong .stat-rank):not(.ranked){grid-template-columns:72px 1fr 64px}
+.apt-stat{display:inline-flex;align-items:center;gap:4px}
+
+/* トレーニング結果：ランクの列を足す。ランクが上がった行は札を少し大きく */
+.tr-stat{grid-template-columns:54px minmax(0,1fr) 30px 38px 40px}
+.tr-stat .stat-rank{justify-self:center}
+.tr-stat.rank-up .stat-rank{transform:scale(1.15);box-shadow:0 0 0 2px #fff,0 0 0 3.5px #e7bb55}
+
+/* ガチャ：今と成長予想の表 */
+.growth-stats{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.growth-stats th,.growth-stats td{padding:1px 0;font-weight:800}
+.growth-stats thead th{font-size:9.5px;text-align:right;font-weight:800;opacity:.85}
+.growth-stats tbody th{text-align:left;font-size:10.5px;font-weight:700;white-space:nowrap}
+.growth-stats td span:not(.stat-rank){display:inline-block;min-width:2.3em;text-align:right;margin-left:3px}
+.growth-stats td{text-align:right;white-space:nowrap}
+.growth-stats tbody tr+tr{border-top:1px solid #ffffff1e}
+.pk-growth{margin-top:2px;color:#fff}
+.pk-growth thead th{color:#d9ccff}
+.pk-growth tbody th{color:#d9ccff}
+.pk-growth td{font-size:13px}
+.pk-growth td:nth-child(2) span:not(.stat-rank){color:#ffd65a}
+.gacha-growth{margin-top:6px;background:#242f34;border-radius:6px;padding:2px 8px;display:table;border-collapse:separate;border-spacing:0}
+.gacha-growth th,.gacha-growth td{padding:3px 6px}
+.gacha-growth thead th{color:#ead7b0;font-size:10.5px}
+.gacha-growth tbody th{color:#ead7b0;font-size:12px}
+.gacha-growth td{font-size:14px;color:#fff}
+.gacha-growth tbody tr+tr th,.gacha-growth tbody tr+tr td{border-top:1px solid #ffffff1a}
+.gacha-ranks{display:flex !important;flex-wrap:wrap;gap:3px 7px;margin-top:2px}
+.gacha-ranks>span{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.gacha-ranks i{font-style:normal;opacity:.7;font-size:9px}
+/* 表紙は下にガチャ名が重なるので詰める */
+.pk-card{top:42px;gap:2px;padding-bottom:5px}
+.pk-growth th,.pk-growth td{padding:0;line-height:1.3}
+.pk-growth td{font-size:11.5px}
+.pk-growth tbody th{font-size:10px}
+.pk-growth thead th{font-size:9px}
+.pk-growth .stat-rank.small{height:13px;min-width:17px;font-size:9px}
+.pk-growth .stat-rank.small.sr-sss{min-width:25px}
+.gacha-summary .gacha-ranks{display:grid !important;grid-template-columns:repeat(2,max-content);gap:2px 8px}

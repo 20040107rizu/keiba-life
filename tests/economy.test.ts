@@ -509,3 +509,26 @@ test('gacha results can be sold one by one or together at the normal sale price'
  assert.equal(after.horses.length, game.horses.length - 2);
  assert.equal(after.soldHorses.length, 2);
 });
+
+test('stat ranks D〜SSS: thresholds, new horses start D〜A, SSS needs a 1150+ ceiling and real training', async () => {
+ const { statRank, statTier, toNextRank } = await import('../lib/stat-rank');
+ const { makeHorse, gachaBase, GACHA_CEILING_BONUS } = await import('../lib/game');
+ assert.deepEqual([0, 499, 500, 600, 700, 849, 850, 1000, 1149, 1150, 1200].map(statRank), ['D', 'D', 'C', 'B', 'A', 'A', 'S', 'SS', 'SS', 'SSS', 'SSS']);
+ assert.equal(statTier(1200), 6);
+ assert.equal(toNextRank(1100), 50);
+ assert.equal(toNextRank(1180), 0);
+ const random = seeded('ranks');
+ for (let i = 0; i < 300; i++) {
+  const q = i % 3;
+  const h = makeHorse('r' + i, 'テスト', q, gachaBase(q), random, GACHA_CEILING_BONUS);
+  // 入厩時はどのランクの馬も A まで（SSRでも790以下）
+  assert.ok(h.values.every(v => statTier(v) <= 3), 'start ' + h.values);
+  // R の成長限界は SS まで（SSS にはならない）
+  if (q === 0) assert.ok(h.potential.every(v => statRank(v) !== 'SSS'));
+ }
+ // 鍛えないと届かない：SSR でも1年（52週）毎週調教して、限界の約8割
+ const top = makeHorse('top', 'テスト', 2, gachaBase(2), seeded('top'), GACHA_CEILING_BONUS);
+ let g: ReturnType<typeof initialGame> = { ...initialGame(), horses: [{ ...top, ageDue: 105 }], points: 1e12 };
+ for (let w = 0; w < 52; w++) g = advance(g, 1, top.id, seeded('t' + w));
+ assert.ok(g.horses[0].values.every(v => v < 1150), 'one season is not enough: ' + g.horses[0].values);
+});

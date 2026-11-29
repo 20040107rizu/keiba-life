@@ -6,7 +6,8 @@ import { formatYen } from '../lib/economy';
 import { stats, type Game, type Horse, type TrainingKind, type TrainingLog } from '../lib/game';
 import { seeded } from '../lib/random';
 import { appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
-import { HorsePhoto, RankBadge } from './ui';
+import { HorsePhoto, RankBadge, StatRank } from './ui';
+import { statTier } from '../lib/stat-rank';
 
 /** 1週の伸びがこの値以上なら「大きく伸びた」として強調する */
 export const bigGain = (weeks: number) => 10 + (Math.max(1, weeks) - 1) * 4;
@@ -134,13 +135,14 @@ function StatRows({ log, horse, delay = 0 }: { log: TrainingLog; horse?: Horse; 
     {stats.map((name, i) => {
       const from = log.before[i] ?? 0, to = log.after[i] ?? from, d = to - from;
       const wait = delay + 250 + i * 110;
-      return <div key={name} className={'tr-stat' + (d >= big ? ' big' : '') + (d > 0 ? ' up' : d < 0 ? ' down' : '')} style={{ '--wait': wait + 'ms' } as React.CSSProperties}>
+      return <div key={name} className={'tr-stat' + (statTier(to) > statTier(from) ? ' rank-up' : '') + (d >= big ? ' big' : '') + (d > 0 ? ' up' : d < 0 ? ' down' : '')} style={{ '--wait': wait + 'ms' } as React.CSSProperties}>
         <b>{name}</b>
         <span className="tr-bar">
           <i className="base" style={{ width: (from / 12) + '%' }} />
           <i className="gain" style={{ left: (from / 12) + '%', width: grown && d > 0 ? 'max(7px, ' + (d / 12) + '%)' : '0px', transitionDelay: wait + 'ms' }} />
           {horse?.potential[i] ? <em style={{ left: Math.min(100, horse.potential[i] / 12) + '%' }} /> : null}
         </span>
+        <StatRank value={to} small />
         <strong><CountUp from={from} to={to} delay={wait} /></strong>
         <u style={{ animationDelay: wait + 'ms' }}>{d > 0 ? '+' + d : d < 0 ? String(d) : '—'}</u>
       </div>;

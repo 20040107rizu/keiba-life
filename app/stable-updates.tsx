@@ -6,7 +6,7 @@ import { aptitudes, forms, formatTime, prizeFor, stats, styles, type Entry, type
 import { formatYen } from '../lib/economy';
 import { jockeyName, jockeyOf } from '../lib/jockeys';
 import type { Race } from '../lib/races';
-import { Grade, RankBadge } from './ui';
+import { Grade, RankBadge, StatRank } from './ui';
 
 export function PrizeList({ race }: { race: Race }) {
  return <details className="prize-list"><summary>このレースの賞金</summary><dl>{[0,1,2,3,4].map(i => <div key={i}><dt>{i+1}着</dt><dd>{formatYen(prizeFor(race,i))}</dd></div>)}</dl></details>;
@@ -54,7 +54,7 @@ export function RunnerSheet({ entry, race, game, close }: { entry: Entry; race: 
  return <Sheet title={h.name} close={close}>
   <section><h3>アドバイザーの見解</h3><p><strong className="advisor-mark">{mark}</strong> {ability}{state}{suitability}{tactics}</p></section>
   <section><h3>状態と適性</h3><p><RankBadge horse={h}/> {forms[h.form]} · 疲労 {h.fatigue}% · {styles[h.style]} · {jockeyName(entry)}</p>
-  <div className="apt">{stats.map((label,i)=><div key={label}>{label}<b>{h.values[i]}</b></div>)}{aptitudes.map((label,i)=><div key={label}>{label}<b>{'GFEDCBAS'[h.apt[i]]}</b></div>)}</div></section>
+  <div className="apt">{stats.map((label,i)=><div key={label}>{label}<b className="apt-stat"><StatRank value={h.values[i]} small/>{h.values[i]}</b></div>)}{aptitudes.map((label,i)=><div key={label}>{label}<b>{'GFEDCBAS'[h.apt[i]]}</b></div>)}</div></section>
   <section><h3>直近のレース成績</h3>{past.length?past.map(({r,i})=><div className="past-run" key={r.key}>
    <small>シーズン{r.key.split('-')[0]}・第{r.race.week}週</small>
    <strong>{r.race.title}</strong><Grade level={r.race.level}/>
