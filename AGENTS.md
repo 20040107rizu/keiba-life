@@ -165,3 +165,6 @@ npm run dev         # http://localhost:3000
 - 全ガチャ（新馬・ピックアップ3つ・繁殖馬・アイテム）の「提供割合」に、ランク（繁殖馬は牝馬／牡馬）ごとにたためる1頭・1品ずつの表（`app/gacha-odds.tsx` の `OddsList`）。
 - 割合は `lib/gacha-odds.ts`（`horseGachaOdds(time)`・`pickupGachaOdds(time, k)`・`breederGachaOdds(ownedNames)`・`itemGachaOdds()`）で、引く処理と同じ定数・同じ除外から計算：ランクの割合 ÷ そのランクの馬名の数（R 14・SR 20・SSR 12、`lib/roster.ts`）。新馬ガチャとピックアップの「ほかのSSR」は今期のピックアップ3頭を除く。繁殖馬は牝馬・牡馬が半々、持っている馬と同じ名前は0%（全員持っていれば全員から）、ランクは名前と無関係。アイテムは `itemRate`。
 - 馬名・アイテムを増やしたり割合を変えたりすると表も自動で変わる。合計100%と実際の抽選との一致はテストで確認。10連の保証（10回ともRのときだけ最後の1回をSR以上で引き直し）は注記。
+
+## 下のタブにガチャ（v16.14）
+- `tabs`（app/page.tsx）は ホーム・厩舎・調教・ガチャ（`go('gacha')`、Sparkles）・レース・馬券・ランキングの7つ。`activeTab` は gacha 画面で 'gacha'（以前はホーム扱い）。CSS は `.bottom>div{grid-template-columns:repeat(7,minmax(0,1fr))}`、400px以下は文字 9.5px。375/390px でどのラベルも切れないことを Playwright で確認。

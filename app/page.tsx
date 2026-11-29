@@ -32,7 +32,7 @@ import { TrainingReport, TrainingScene, premiumInfo } from './training-scene';
 import { BetTabs, GachaShop, LoadingScreen, RaceBand, RaceTable, SideTile, Silhouette, type GachaKind } from './chrome';
 import { PaddockHero } from './paddock';
 
-const tabs=[['home','ホーム',House],['stable','厩舎',Warehouse],['training','調教',Zap],['races','レース',Trophy],['bet','馬券',TicketIcon],['rank','ランキング',BarChart3]] as const;
+const tabs=[['home','ホーム',House],['stable','厩舎',Warehouse],['training','調教',Zap],['gacha','ガチャ',Sparkles],['races','レース',Trophy],['bet','馬券',TicketIcon],['rank','ランキング',BarChart3]] as const;
 const RaceThree=dynamic(()=>import('./race3d/player'),{ssr:false,loading:()=> <section className="broadcast three-loading-shell"><LoadingScreen compact/></section>});
 type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits'|'gacha';
 type StableTab='own'|'market'|'breed'|'archive';
@@ -328,7 +328,7 @@ export default function Page(){
   const name=friends.find(f=>f.userId===e.ownerId)?.horses.find(h=>h.id===e.horse.id.split(':').slice(2).join(':'))?.name;
   return name?runnerName({...e,horse:{...e.horse,name}}):runnerName(e);
  }
- const activeTab=view==='training'?'training':view==='horse'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'?'rank':view==='gacha'?'home':view;
+ const activeTab=view==='training'?'training':view==='horse'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'?'rank':view;
  const headers:Record<View,string>={gacha:'ガチャショップ',home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット'};
  const back:Partial<Record<View,View>>={gacha:'home',horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',inbox:'home',credits:'settings',settings:'home'};
  const count=activeCount(state);

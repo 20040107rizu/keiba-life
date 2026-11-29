@@ -1249,3 +1249,9 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .odds-group li b{flex:none;font-variant-numeric:tabular-nums;font-weight:900}
 .odds-group li.off{color:#9aa59f}
 .odds-note{font-size:12px;margin:6px 0 0}
+
+/* 下のタブ 7つ（v16.14：ガチャを追加） */
+.bottom>div{grid-template-columns:repeat(7,minmax(0,1fr))}
+.bottom button{padding:6px 0;min-width:0}
+.bottom button span{font-size:10px;letter-spacing:-.04em;line-height:1.2;white-space:nowrap}
+@media (max-width:400px){.bottom button span{font-size:9.5px;letter-spacing:-.06em}}
