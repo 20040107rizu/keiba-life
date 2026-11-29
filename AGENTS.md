@@ -77,3 +77,12 @@ npm run dev         # http://localhost:3000
   - 「スキップ」を押すと、自分の馬のレースの手前で止まって馬券画面を開く。1週進めて着いた週に自分の馬のレースがあれば、その馬券画面を開く。
   - ホーム・バーの今週のレースは、登録馬がいるレースを優先する（preferRace）。
 - 出走表（RaceTable）では、自分の馬に赤い札「自分の馬」と行の色付け（左に赤線）、友だちの馬に青い札「○○さんの馬」を付ける。馬券のキャプションには「『自分の馬』を含む馬券も買えます」と出す。
+
+## 更新の反映（新しい版への切り替え）
+- 2026-11-29 16:33 JST、iPhoneで今日の変更が出なかった原因は旧版の表示。スクショにあった「券種タブで馬券へ」と、分かれた券種ボタン列は 88d2161 より前のコードにしかない。今のコードは、開催前の週（開催まで1週）でもパドック動画・出馬表と馬券の一体パネル・「自分の馬」の札を出す。旧SW（v7〜v8）はナビゲーションを `fetch(event.request)` でHTTPキャッシュ経由で取り、`/` のHTMLにはヘッダー指定が無かった（Firebaseの既定のキャッシュ）。そのため古いHTMLと古い `_next/static` チャンクが出続けていた。
+- 仕組み：
+  - `npm run build` は先に `scripts/write-version.mjs` を実行して `public/version.json`（`{build}`、GITHUB_SHA と時刻から作る。git には入れない）を書く。`next.config.ts` がこの値を `NEXT_PUBLIC_BUILD_ID` として埋め込む。
+  - アプリは起動時と、復帰時（visibilitychange、pageshow）に `/version.json` を no-store で読む。自分の版と違えば次の順で切り替える：セーブを保存 → `reg.update()` → 待機中のSWに `skip-waiting` → `keiba-life-*` のキャッシュを削除 → 再読み込み。同じ版への再読み込みは sessionStorage で1回だけ（ループ防止）。**localStorage（セーブ）には触らない。**
+  - `firebase.json` の設定：`/version.json` と `/sw.js` は no-store、`/` と `*.html` は no-cache。
+  - sw.js の設定：ナビゲーションと install 時の `/` は no-store。事前キャッシュは `cache:'reload'`。`/version.json` はSWを通さない。
+- sw.js や配信の仕組みを変えたときは、cacheName を上げる（現在 `keiba-life-v10-version-check`）。

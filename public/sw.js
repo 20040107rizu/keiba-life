@@ -1,14 +1,14 @@
-const cacheName = 'keiba-life-v9-ownbet-pickup';
+const cacheName = 'keiba-life-v10-version-check';
 const core = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/hero.webp', '/horse-0.webp', '/horse-1.webp', '/horse-2.webp', '/racehorse.webp', '/grandstand.webp', '/gacha-stable.webp', '/race-woodland.webp', '/trainer.webp'];
 self.addEventListener('install', event => {
  event.waitUntil((async () => {
   const cache = await caches.open(cacheName);
-  const home = await fetch('/');
+  const home = await fetch('/', { cache: 'no-store' });
   if (!home.ok) throw new Error('Home unavailable');
   const html = await home.clone().text();
   await cache.put('/', home);
   const assets = [...html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+\.(?:js|css))"/g)].map(match => match[1]);
-  await cache.addAll([...new Set([...core.slice(1), ...assets])]);
+  await cache.addAll([...new Set([...core.slice(1), ...assets])].map(path => new Request(path, { cache: 'reload' })));
   await self.skipWaiting();
  })());
 });
@@ -19,9 +19,11 @@ self.addEventListener('activate', event => {
   await self.clients.claim();
  })());
 });
+// アプリが新しい版を見つけたら、待たずに切り替える
+self.addEventListener('message', event => { if (event.data === 'skip-waiting') self.skipWaiting(); });
 self.addEventListener('fetch', event => {
  const url = new URL(event.request.url);
- if (url.pathname.startsWith('/video/') || url.origin !== location.origin || event.request.method !== 'GET') return;
+ if (url.pathname.startsWith('/video/') || url.pathname === '/version.json' || url.origin !== location.origin || event.request.method !== 'GET') return;
  if (event.request.mode === 'navigate') {
   event.respondWith(fetch(event.request, { cache: 'no-store' }).catch(() => caches.match('/')));
  } else if (url.pathname.startsWith('/horses/')) {

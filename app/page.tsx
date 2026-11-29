@@ -121,7 +121,35 @@ export default function Page(){
  })();},[]);
  useEffect(()=>{const t=setTimeout(()=>setBootDone(true),1700);return ()=>clearTimeout(t);},[]);
  useEffect(()=>{
-  if(process.env.NODE_ENV==='production'&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(reg=>{const up=()=>{if(document.visibilityState==='visible')void reg.update().catch(()=>{});};document.addEventListener('visibilitychange',up);}).catch(()=>{});
+  if(process.env.NODE_ENV!=='production')return;
+  // 新しい版の確認：/version.json（no-store）が自分の版と違えば、SW更新＋古いキャッシュ削除＋再読み込み。
+  // セーブ（localStorage）には触らない。同じ版への再読み込みは1回だけ（ループ防止）
+  const mine=process.env.NEXT_PUBLIC_BUILD_ID;
+  let reg:ServiceWorkerRegistration|undefined;
+  let checking=false;
+  const check=async()=>{
+   if(checking||!mine||mine==='dev'||document.visibilityState!=='visible')return;
+   checking=true;
+   try{
+    const res=await fetch('/version.json?t='+Date.now(),{cache:'no-store'});
+    const latest=res.ok?(await res.json() as {build?:string}).build:undefined;
+    if(!latest||latest===mine)return;
+    const key='keiba-reload:'+latest;
+    if(sessionStorage.getItem(key))return;
+    sessionStorage.setItem(key,'1');
+    if(gameRef.current)await gameStorage.save(gameRef.current).catch(()=>{});
+    await reg?.update().catch(()=>{});
+    reg?.waiting?.postMessage('skip-waiting');
+    if('caches' in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('keiba-life-')).map(k=>caches.delete(k)));}
+    location.reload();
+   }catch{/* オフラインなどは次の機会に */}finally{checking=false;}
+  };
+  const onVisible=()=>{if(document.visibilityState==='visible'){void reg?.update().catch(()=>{});void check();}};
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r=>{reg=r;}).catch(()=>{}).finally(()=>void check());
+  else void check();
+  document.addEventListener('visibilitychange',onVisible);
+  window.addEventListener('pageshow',onVisible);
+  return ()=>{document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('pageshow',onVisible);};
  },[]);
  const others=friends.filter(f=>f.userId!==online?.profile.userId);
  const buildCard=(g:Game,r:Race):Card=>withFriends(g,r,cardFor(g,r),online?.league&&leagueProgress(g).eligible?others:[]);
