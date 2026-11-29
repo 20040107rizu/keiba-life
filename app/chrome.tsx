@@ -33,7 +33,7 @@ async function silhouetteFrames(tone: Tone): Promise<HTMLCanvasElement[]> {
   const cached = frameCache.get(key);
   if (cached) return cached;
   const look = baseLook();
-  await preloadRaceGait([look.coatIndex]);
+  await preloadRaceGait([look.photo]);
   const frames: HTMLCanvasElement[] = [];
   for (let i = 0; i < 8; i++) {
     const src = raceHorsePhoto(i, look, look.silks.cap);

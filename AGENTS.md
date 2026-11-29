@@ -184,5 +184,11 @@ npm run dev         # http://localhost:3000
 - `lib/real-looks.ts`：実在の116頭（ピックアップ・通常SSR・SR・R・CPU・種牡馬・繁殖馬）の毛色・顔（なし/星/流星/大流星）・四肢（左前・右前・左後・右後、なし/小白/白/長白、未確認は '?'）。出典は docs/実在馬の見た目.md（毛色は Wikipedia の「色」／JBIS、顔・四肢は Wikipedia の「斑」か写真で確かめたものだけ）。
 - `appearanceOf`（app/horse-art.tsx）は名前で引いて毛色・顔を上書きし、`legs` を返す（セーブ済みの馬も名前で反映。セーブの形は変えない。調教の併走相手 `:partner` は対象外）。表示名の毛色（`coat[0]`）は本当の毛色（青毛・栃栗毛も）。
 - 顔：決まっている馬は写真にもともとある白を毛色でならしてから描く。四肢：`horsePhotoRegions` の `legs`（視点ごとの「蹄冠→膝」の線と太さ）に沿って `paintLegs` が白を描き、白でない脚は写真の白を脚の色（鹿毛系は黒、栗毛は毛色）でならす。未確認の脚・顔は写真のまま。
-- 未対応：3Dレース・調教の走り（gait）の四肢の白、尾花栗毛のたてがみ・尾、芦毛の濃さ。
+- 未対応：調教の走り（gait）の四肢の白、レース・調教写真の尾花栗毛、パドック（`paddock.tsx` は毛色別の独自シート）の芦毛の濃さ。
 - 見た目の確認用ページ（アプリ外）：/workspace/pwrun/looksheet（esbuild で `HorsePortrait` を全頭並べる）。
+
+## 実在馬の見た目・写真で再確認（v16.18）
+- 残りの馬の顔・四肢を Commons の写真で確認して `lib/real-looks.ts` に追加（顔 41/116・四肢 61/116 頭。見えないものは未確認のまま、Wikipedia の斑と食い違うときは斑を優先）。出典は docs/実在馬の見た目.md の「写真」列。
+- 芦毛の濃さ：`greyShades`（名前→'dark'/'white'）、尾花栗毛：`flaxenManes`。`RealLook.shade`/`flaxen` は名前から出すだけ（セーブには入れない）。
+- `appearanceOf` は `photo`（写真の毛色キー。'0'〜'5'、濃い芦毛 '4d'、白い芦毛 '4w'）と `flaxen` を返す。写真は `public/horses/{view}-4d|4w.webp`、尾花栗毛は肖像だけ `portrait-3f.webp`。レース・調教の写真読み込み（`preloadRaceHorses`・`preloadRaceGait`）は `look.photo` を渡す。
+- 3Dレース（`app/race3d/field.ts`）：`coloredHorse(geometry, coat, shade, legs)` が脚先の頂点を白に寄せる（`LEG_WHITE_CM`、蹄の位置は `hooves`。芦毛・白毛は塗らない）。芦毛の濃さは `greyShade` の色。ジオメトリのキャッシュは `毛色|濃さ|四肢`。

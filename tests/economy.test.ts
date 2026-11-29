@@ -783,3 +783,31 @@ test('real horses: every roster name has a researched coat; markings use the doc
  assert.equal(realLook('架空の馬'), undefined);
  assert.equal(realLook('constructor'), undefined);
 });
+
+test('real horses: photo-checked markings, grey shade and flaxen mane are derived by name', async () => {
+ const { realLook, realLookNames } = await import('../lib/real-looks');
+ const fs = await import('node:fs');
+ // 写真で確かめた分（v16.18）
+ assert.deepEqual(realLook('モーリス')!.legs, [2, 2, 2, 2]);
+ assert.deepEqual(realLook('シンボリルドルフ')!.legs, [0, 0, 2, 0]);
+ assert.deepEqual(realLook('ロードカナロア')!.legs, [0, 0, 0, 0]);
+ assert.equal(realLook('ロードカナロア')!.face, 0);
+ assert.equal(realLook('ウインドインハーヘア')!.face, 3);
+ // 前からの資料（Wikipedia の斑）は写真で上書きしない
+ assert.equal(realLook('テイエムオペラオー')!.face, 2);
+ assert.deepEqual(realLook('サイレンススズカ')!.legs, [2, 2, 0, 2]);
+ // 芦毛の濃さ・尾花栗毛
+ assert.equal(realLook('クロノジェネシス')!.shade, 'dark');
+ assert.equal(realLook('オグリキャップ')!.shade, 'white');
+ assert.equal(realLook('ゴールドシップ')!.shade, undefined);
+ assert.equal(realLook('タイキシャトル')!.flaxen, true);
+ assert.equal(realLook('ディープインパクト')!.shade, undefined);
+ assert.equal(realLook('ディープインパクト')!.flaxen, undefined);
+ for (const n of realLookNames()) { const r = realLook(n)!; if (r.shade) assert.equal(r.coat, 4, n); if (r.flaxen) assert.equal(r.coat, 3, n); }
+ // 濃さ別・尾花の写真がそろっている
+ for (const v of ['portrait', 'charge', 'side', 'side2', 'front', 'rear', 'gait']) for (const s of ['4d', '4w']) assert.ok(fs.existsSync('public/horses/' + v + '-' + s + '.webp'), v + s);
+ assert.ok(fs.existsSync('public/horses/portrait-3f.webp'));
+ const counts = realLookNames().map(n => realLook(n)!);
+ assert.ok(counts.filter(r => r.face !== undefined).length >= 41);
+ assert.ok(counts.filter(r => r.legs).length >= 61);
+});

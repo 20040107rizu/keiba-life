@@ -75,9 +75,8 @@ export function RaceCanvasFallback({result,onFinish,initialRaceTime,audioMode='b
   let stop=()=>{};
   const runners=playback.field(0);
   const looks=runners.map(r=>r.look);
-  const coats=[...new Set(looks.map(look=>look.coatIndex))];
   void preloadRaceHorses(looks);
-  void preloadRaceGait(coats).then(()=>{
+  void preloadRaceGait(looks.map(look=>look.photo)).then(()=>{
    if(!cancelled)stop=warmRacePhotos(runners,[0,4,2,6,1,5,3,7,'front','charge','rear']);
   });
   return ()=>{cancelled=true;stop();};

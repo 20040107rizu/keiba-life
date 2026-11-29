@@ -50,7 +50,7 @@ function GaitHorse({ horse, fps = 11, className = '' }: { horse: Horse; fps?: nu
     let alive = true;
     let timer = 0;
     const look = appearanceOf(horse);
-    void preloadRaceGait([look.coatIndex]).then(() => {
+    void preloadRaceGait([look.photo]).then(() => {
       const canvas = ref.current;
       const ctx = canvas?.getContext('2d');
       if (!alive || !canvas || !ctx) return;

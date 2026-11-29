@@ -8,6 +8,20 @@ import { canvasTexture, type Track } from './course';
 import { clamp, seedFrom, smooth, type Place } from './motion';
 
 const bodyColors=['#895037','#503a34','#34363e','#a45e34','#a8aaa4','#e1ded1'];
+/** 芦毛の濃さ（lib/real-looks.ts の shade）：毛の色と脚先の色 */
+const greyShade={dark:['#6c6e6b','#474845'],white:['#d3d4ce','#9c9d98']} as const;
+/**
+ * 四肢の白（左前・右前・左後・右後）。Horse.glb の元の姿勢（cm）での蹄の位置と、その脚の頂点の範囲。
+ * 馬は +z を向き、+x が馬の左。元の姿勢は左前を前へ伸ばし、右前が着地、左後が着地、右後を後ろへ伸ばしている
+ */
+const hooves:{at:[number,number,number];has:(x:number,y:number,z:number)=>boolean}[]=[
+ {at:[10,33,134],has:(x,y,z)=>z>95&&y<52},
+ {at:[-7,1,45],has:(x,y,z)=>z>22&&z<68&&y<52},
+ {at:[3,4,-113],has:(x,y,z)=>z>-142&&z<-98&&y<34},
+ {at:[-11,38,-190],has:(x,y,z)=>z<-148&&y<54},
+];
+/** 白の長さ（蹄から cm）：小白・白（球節まで）・長白 */
+const LEG_WHITE_CM=[0,10,20,34];
 const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.46,metalness:0});
 const up=new T.Vector3(0,1,0);
 const orientation=(t:T.Vector3)=>Math.atan2(t.x,t.z);
@@ -78,7 +92,7 @@ function saddle(entry:Entry){
  return group;
 }
 
-function smoothNormals(geometry:T.BufferGeometry){
+export function smoothNormals(geometry:T.BufferGeometry){
  geometry.computeVertexNormals();
  const p=geometry.getAttribute('position'),n=geometry.getAttribute('normal');
  const averages=new Map<string,T.Vector3>();
@@ -93,10 +107,12 @@ function smoothNormals(geometry:T.BufferGeometry){
  }
 }
 
-function coloredHorse(geometry:T.BufferGeometry,index:number){
+export function coloredHorse(geometry:T.BufferGeometry,index:number,shade?:'dark'|'white',legs?:(number|undefined)[]){
  const g=geometry.clone(),p=g.getAttribute('position'),source=g.getAttribute('color');
- const coat=new T.Color(bodyColors[index]??bodyColors[0]);
- const dark=new T.Color(index>=4?'#777873':'#272021');
+ const grey=index===4&&shade?greyShade[shade]:undefined;
+ const coat=new T.Color(grey?.[0]??bodyColors[index]??bodyColors[0]);
+ const dark=new T.Color(grey?.[1]??(index>=4?'#777873':'#272021'));
+ const white=new T.Color('#e9e4da');
  const values=new Float32Array(p.count*3), c=new T.Color();
  for(let i=0;i<p.count;i++){
   const y=p.getY(i)/.0094,z=p.getZ(i)/.0094;
@@ -105,6 +121,17 @@ function coloredHorse(geometry:T.BufferGeometry,index:number){
   const points=(1-smooth((y-21)/61))*(index>=4?.31:.74);
   const mane=smooth((y-125)/32)*smooth((57-z)/31);
   c.copy(coat).lerp(dark,Math.max(tail,points,mane*.78));
+  // 実在の馬の四肢の白（決まっている脚だけ。芦毛・白毛は塗らない）
+  if(legs&&index<4){
+   const x=p.getX(i)/.0094;
+   hooves.forEach((hoof,leg)=>{
+    const code=legs[leg];
+    if(!code||!hoof.has(x,y,z))return;
+    const d=Math.hypot(x-hoof.at[0],y-hoof.at[1],z-hoof.at[2]);
+    const reach=(LEG_WHITE_CM[code]??0)*(leg>=2?1.45:1); // 後脚は蹄から球節までが長い
+    if(d<reach+4)c.lerp(white,smooth((reach+4-d)/8));
+   });
+  }
   c.multiplyScalar(.72+luminance*.58);
   c.toArray(values,i*3);
  }
@@ -124,7 +151,7 @@ export async function horseField(scene:T.Scene,entries:Entry[],key:string){
  smoothNormals(source.geometry);
  const base=source.geometry.getAttribute('position');
  const nose=Array.from({length:base.count},(_,i)=>i).filter(i=>base.getY(i)>.94&&base.getZ(i)>1.0);
- const geometryCache=new Map<number,T.BufferGeometry>();
+ const geometryCache=new Map<string,T.BufferGeometry>();
  const random=seedFrom(key+':gait');
  const shadowTex=canvasTexture(64,g=>{
   const shade=g.createRadialGradient(32,32,4,32,32,31);shade.addColorStop(0,'#17221990');shade.addColorStop(.66,'#17221953');shade.addColorStop(1,'#17221900');
@@ -133,12 +160,13 @@ export async function horseField(scene:T.Scene,entries:Entry[],key:string){
  const blobGrid=new T.PlaneGeometry(2.1,4.9);
  const blobMat=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
  const mounts=entries.map(entry=>{
-  const coat=appearanceOf(entry.horse).coatIndex;
-  if(!geometryCache.has(coat)){
+  const look=appearanceOf(entry.horse),coat=look.coatIndex,shade=look.photo==='4d'?'dark':look.photo==='4w'?'white':undefined;
+  const cacheKey=coat+'|'+(shade??'')+'|'+(look.legs?.map(l=>l??'?').join('')??'');
+  if(!geometryCache.has(cacheKey)){
    // Material shading accents use the original centimetre coordinates.
-   geometryCache.set(coat,coloredHorse(source.geometry,coat));
+   geometryCache.set(cacheKey,coloredHorse(source.geometry,coat,shade,look.legs));
   }
-  const mesh=new T.Mesh(geometryCache.get(coat)!,material);
+  const mesh=new T.Mesh(geometryCache.get(cacheKey)!,material);
   mesh.name=source.name;mesh.updateMorphTargets();
   const mix=new T.AnimationMixer(mesh),action=mix.clipAction(clip);
   action.play();

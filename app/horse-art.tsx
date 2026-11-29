@@ -25,7 +25,9 @@ export function appearanceOf(horse: Horse) {
  const coatIndex = coats[requested] ? requested : 0;
  const coat = real && real.coatName !== coats[coatIndex][0] ? [real.coatName, ...coats[coatIndex].slice(1)] : coats[coatIndex];
  const silks: Silks = horse.appearance?.silks ?? { body: colors[roll(8, 7)], sleeve: colors[roll(14, 7)], pattern: roll(19, 6), cap: colors[roll(25, 7)] };
- return { coat, coatIndex, silks, blaze: real?.face ?? horse.appearance?.blaze ?? roll(5, 4), hood: horse.appearance?.hood ?? (roll(11, 4) === 0 ? silks.body : ''),
+ // 写真の番号：芦毛の濃さ（4d 黒っぽい・4w 白い）は別の写真。尾花栗毛は肖像だけ別の写真（3f）
+ const photo = coatIndex === 4 && real?.shade ? '4' + real.shade[0] : String(coatIndex);
+ return { coat, coatIndex, photo, flaxen: coatIndex === 3 && !!real?.flaxen, silks, blaze: real?.face ?? horse.appearance?.blaze ?? roll(5, 4), hood: horse.appearance?.hood ?? (roll(11, 4) === 0 ? silks.body : ''),
   faceFixed: real?.face !== undefined, legs: real?.legs };
 }
 
@@ -39,7 +41,9 @@ export type PhotoRegions = { cap?: Region; silks?: Region; saddle?: Region; hood
 const pictures = new Map<string, Promise<HTMLImageElement>>();
 const readyPictures = new Map<string, HTMLImageElement>();
 
-function photoPath(view: HorseView, coat: number) { return '/horses/' + view + '-' + coat + '.webp'; }
+function photoPath(view: HorseView, look: Pick<Look, 'photo' | 'flaxen'>) {
+ return '/horses/' + view + '-' + (view === 'portrait' && look.flaxen ? '3f' : look.photo) + '.webp';
+}
 
 function loadPicture(path: string) {
  const cached = pictures.get(path);
@@ -185,17 +189,18 @@ function paintLegs(ctx: CanvasRenderingContext2D, width: number, height: number,
 
 export function preloadRaceHorses(looks: Look[]) {
  const views: HorseView[] = ['side','side2','front','charge','rear'];
- const coats = [...new Set(looks.map(look=>look.coatIndex))];
- return Promise.allSettled([loadPicture('/racehorse.webp'),...views.flatMap(view=>coats.map(coat=>loadPicture(photoPath(view,coat))))]);
+ const photos = [...new Set(looks.map(look=>look.photo))];
+ return Promise.allSettled([loadPicture('/racehorse.webp'),...views.flatMap(view=>photos.map(photo=>loadPicture(photoPath(view,{photo,flaxen:false}))))]);
 }
 
-const gaitPath=(coat:number)=>'/horses/gait-'+coat+'.webp';
-export function preloadRaceGait(coats:number[]) {
- return Promise.allSettled(coats.map(coat=>loadPicture(gaitPath(coat))));
+const gaitPath=(photo:string)=>'/horses/gait-'+photo+'.webp';
+/** 走りのコマ（写真の番号 look.photo で読む） */
+export function preloadRaceGait(photos:string[]) {
+ return Promise.allSettled([...new Set(photos)].map(photo=>loadPicture(gaitPath(photo))));
 }
 
 export function raceHorsePhoto(view: HorseView | number, look: Look, cap: string) {
- const image=readyPictures.get(typeof view==='number'?gaitPath(look.coatIndex):photoPath(view,look.coatIndex));
+ const image=readyPictures.get(typeof view==='number'?gaitPath(look.photo):photoPath(view,look));
  if(!image)return;
  const canvas=document.createElement('canvas');
  canvas.width=224;
@@ -212,7 +217,7 @@ export function raceHorsePhoto(view: HorseView | number, look: Look, cap: string
 }
 
 export function raceHorseFallback(look: Look) {
- return readyPictures.get(photoPath('side',look.coatIndex)) ?? readyPictures.get('/racehorse.webp');
+ return readyPictures.get(photoPath('side',look)) ?? readyPictures.get('/racehorse.webp');
 }
 
 export function saddleOf(view: HorseView|number, look: Look): Region | undefined {
@@ -224,7 +229,7 @@ export function HorsePortrait({ horse, className = '', view = 'portrait', detail
 }) {
  const ref=useRef<HTMLCanvasElement>(null);
  const look=appearanceOf(horse);
- const path=photoPath(view,look.coatIndex);
+ const path=photoPath(view,look);
  useEffect(()=>{
   const canvas=ref.current;
   if(!canvas)return;
