@@ -740,3 +740,23 @@ test('the 12 pickup horses only come from their own pickup gacha; normal SSR is 
  // 古いセーブの馬名の読み替えは以前の表のまま（SSR は旧ピックアップ12頭）
  assert.equal(legacyHorseName('00000000-0000-0000-0000-000000000000', 'ブルームフィールド', 2), roster.pickupHorseNames[0]);
 });
+
+test('non-Deep pickups are stronger than normal SSR but below ディープインパクト', async () => {
+ const { pickupFor, PICKUP_WEEKS, SPECIAL_PICKUPS } = await import('../lib/gacha');
+ const { gachaHorse } = await import('../lib/game');
+ const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+ const deep = SPECIAL_PICKUPS['ディープインパクト'];
+ const pv: number[] = [], pp: number[] = [];
+ for (let period = 0; period < 600; period++) pickupFor(period * PICKUP_WEEKS + 1).horses.forEach(h => {
+  if (h.name === 'ディープインパクト') return;
+  assert.ok(sum(h.values) <= sum(deep.values) - 100, h.name + ' values');
+  assert.ok(sum(h.potential) <= sum(deep.potential) - 40, h.name + ' ceilings');
+  assert.equal(h.potential.filter(p => p >= 1150).length, 4, h.name + ' period ' + period + ' ' + h.potential.join(','));
+  h.potential.forEach((p, i) => assert.ok(p >= h.values[i]));
+  pv.push(sum(h.values)); pp.push(sum(h.potential));
+ });
+ const normal = Array.from({ length: 5000 }, () => gachaHorse(2));
+ const avg = (a: number[]) => sum(a) / a.length;
+ assert.ok(avg(pv) > avg(normal.map(h => sum(h.values))) + 180, 'pickup values clearly higher');
+ assert.ok(avg(pp) > avg(normal.map(h => sum(h.potential))) + 40, 'pickup ceilings higher');
+});

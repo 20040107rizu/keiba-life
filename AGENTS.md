@@ -174,3 +174,8 @@ npm run dev         # http://localhost:3000
 - 通常SSRの性別は `ssrSex`（実在の牝馬4頭）、毛色は分かっているものだけ `ssrCoat`（`realSsr`、lib/game.ts）。R/SR/種牡馬/繁殖/CPU/血統表の名前と重ならないことをテストで確認（シンボリクリスエスは血統表にいるので使わない）。
 - 古いセーブの馬名の読み替え（legacy-roster）は `legacyHorseTiers`（v16.14までの表、SSR＝旧12頭）を使う。変えないこと。セーブ済みの馬・セリの今週分はそのまま。
 - 能力の作り方は通常SSRもピックアップも同じ（`gachaBase(2)`＋`GACHA_CEILING_BONUS`、SSSは最大4つ）。ディープだけ別格の固定能力。
+
+## ピックアップ馬は通常SSRより強く、ディープより下（v16.16）
+- `pickupFor`（lib/gacha.ts）：ディープ以外のピックアップ馬は `gachaBase(2) + PICKUP_VALUE_BONUS(40)`、成長限界の中心 `GACHA_CEILING_BONUS + PICKUP_CEILING_BONUS(60)`。`capPickupCeiling` でSSSは最大4つ、さらに `belowSpecial` で SSS を必ず4つ（高い順4つを1150以上へ）にし、合計を ディープ−100（能力）・ディープ−40（成長限界）まで下げる（能力は高い能力から1ずつ、成長限界はSSでない能力から）。
+- シミュレーション（/workspace/keiba-app/stats/gap.ts）：能力平均 通常SSR 714・ピックアップ 753・ディープ 790／成長限界平均 1161・1171・1178／SSS 平均3.5（4つは65%）・必ず4・6。
+- 期間ごとの能力は変わる（表紙の「成長予想」は自動で反映）。セーブ済みの馬はそのまま。

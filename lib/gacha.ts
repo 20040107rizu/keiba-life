@@ -33,6 +33,32 @@ const pickupCoat: Record<string, number> = {
   'ディープインパクト': 0, 'オルフェーヴル': 3, 'キタサンブラック': 0, 'アーモンドアイ': 0, 'イクイノックス': 2, 'シンボリルドルフ': 0,
   'ナリタブライアン': 1, 'オグリキャップ': 4, 'ウオッカ': 0, 'ジェンティルドンナ': 0, 'コントレイル': 2, 'ドウデュース': 0,
 };
+/**
+ * ディープ以外のピックアップ馬は通常SSRより強い：今の能力 +40、成長限界の中心 +60（SSSは最大4つのまま）。
+ * ただし合計はディープ（別格）より必ず下：能力の合計は ディープ−100、成長限界の合計は ディープ−40 まで
+ */
+export const PICKUP_VALUE_BONUS = 40;
+export const PICKUP_CEILING_BONUS = 60;
+const DEEP = SPECIAL_PICKUPS['ディープインパクト'];
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+function belowSpecial(values: number[], potential: number[]) {
+  const v = [...values], p = [...potential];
+  const trim = (a: number[], limit: number, floor: (i: number) => number) => {
+    for (let excess = sum(a) - limit; excess > 0; excess--) {
+      let best = -1;
+      a.forEach((x, i) => { if (x > floor(i) && (best < 0 || x > a[best])) best = i; });
+      if (best < 0) break;
+      a[best]--;
+    }
+  };
+  // SSSは必ず4つ（高い順に4つを1150以上へ。上限4つは capSssCeiling で済んでいる）
+  [...p.keys()].sort((a, b) => p[b] - p[a] || a - b).slice(0, 4).forEach(i => { if (p[i] < 1150) p[i] = 1150 + Math.max(0, Math.round((p[i] - 1100) / 5)); });
+  trim(v, sum(DEEP.values) - 100, () => 0);
+  // 成長限界はSSでない能力（1150未満）から下げる。足りなければSSSも（1150は割らない）
+  trim(p, sum(DEEP.potential) - 40, i => (p[i] < 1150 ? Math.max(v[i], 1100) : p[i]));
+  trim(p, sum(DEEP.potential) - 40, i => Math.max(v[i], p[i] >= 1150 ? 1150 : 1100));
+  return { values: v, potential: p.map((x, i) => Math.max(x, v[i])) };
+}
 /** ピックアップ馬の成長限界を、SSS（1150以上）が最大4つになるように整える（期間ごとに決まった値。中身は game.ts の capSssCeiling） */
 export const PICKUP_SSS_MAX = SSS_CEILING_MAX;
 export const capPickupCeiling = (potential: number[], values: number[], id: string) => capSssCeiling(potential, values, seeded(id + '-cap'));
@@ -46,11 +72,11 @@ export function pickupFor(time: number) {
   const horses = Array.from({ length: PICKUP_COUNT }, (_, k): Horse => {
     const id = 'pickup-' + period + (k ? '-' + k : '');
     const random = seeded(id);
-    const base = makeHorse(id, names[k], 2, gachaBase(2), random, GACHA_CEILING_BONUS);
+    const base = makeHorse(id, names[k], 2, gachaBase(2) + PICKUP_VALUE_BONUS, random, GACHA_CEILING_BONUS + PICKUP_CEILING_BONUS);
     const rolled = Math.floor(random() * 6), blaze = Math.floor(random() * 4);
     const special = SPECIAL_PICKUPS[base.name];
     const fixed = special ? { values: [...special.values], potential: [...special.potential], apt: [...special.apt], style: special.style, growth: special.growth } : {};
-    const capped = special ? {} : { potential: capPickupCeiling(base.potential, base.values, id) };
+    const capped = special ? {} : belowSpecial(base.values, capPickupCeiling(base.potential, base.values, id));
     return { ...base, ...capped, ...fixed, sex: pickupSex[base.name] ?? '牡', appearance: { coat: pickupCoat[base.name] ?? (rolled === 5 ? 0 : rolled), blaze } };
   });
   const endsAt = (period + 1) * PICKUP_WEEKS + 1;
