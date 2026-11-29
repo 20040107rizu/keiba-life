@@ -113,6 +113,47 @@ service cloud.firestore {
           && data().diff(resource.data).affectedKeys().hasOnly(['claimed']);
         allow delete: if false;
       }
+
+      // オーナーズカップ（毎週月曜 0:00 JST 発走の友だち対抗戦）。{raceAt} は発走時刻（ms）
+      // 登録・騎手の予約は発走前の1週間だけ（サーバーの時刻で判定）。結果は発走後に1回だけ作れ、書き換え不可
+      match /cups/{raceAt} {
+        function cupTime() { return int(raceAt); }
+        function cupId() { return raceAt.matches('^[0-9]{12,14}$') && cupTime() % 604800000 == 313200000; }
+        function cupOpen() {
+          return cupId() && request.time.toMillis() < cupTime() && cupTime() - request.time.toMillis() <= 604800000;
+        }
+        allow read: if canReadLeague(leagueId);
+        allow create: if canReadLeague(leagueId) && cupId()
+          && request.time.toMillis() >= cupTime()
+          && data().keys().hasOnly(['raceAt', 'uids', 'order', 'createdBy', 'createdAt'])
+          && data().raceAt == cupTime()
+          && data().uids is list && data().uids.size() <= 16
+          && data().order is string && data().order.size() < 100000
+          && data().createdBy == request.auth.uid
+          && data().createdAt == request.time;
+        allow update, delete: if false;
+
+        match /entries/{uid} {
+          allow read: if canReadLeague(leagueId);
+          allow create, update: if isMe(uid) && canReadLeague(leagueId) && cupOpen()
+            && data().keys().hasOnly(['nickname', 'horseId', 'horse', 'jockeyId', 'updatedAt'])
+            && nickname(data().nickname)
+            && data().horseId is string && data().horse is string && data().horse.size() < 30000
+            && data().jockeyId is string && data().jockeyId.size() <= 30
+            && data().updatedAt == request.time
+            && (data().jockeyId == 'apprentice'
+              || getAfter(/databases/$(database)/documents/leagues/$(leagueId)/cups/$(raceAt)/jockeys/$(data().jockeyId)).data.uid == uid);
+          allow delete: if isMe(uid) && cupOpen();
+        }
+
+        match /jockeys/{jockeyId} {
+          allow read: if canReadLeague(leagueId);
+          allow create: if canReadLeague(leagueId) && cupOpen() && jockeyId != 'apprentice'
+            && data().keys().hasOnly(['uid']) && data().uid == request.auth.uid;
+          allow update: if false;
+          allow delete: if signedIn() && cupOpen() && resource.data.uid == request.auth.uid;
+        }
+      }
     }
   }
 }

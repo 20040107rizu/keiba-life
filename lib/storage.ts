@@ -123,7 +123,7 @@ function sanitizeAppearance(raw: unknown): HorseAppearance | undefined {
 
 /** 壊れたセーブ対策の目安（ゲームの上限ではない） */
 const STAT_SANITY = 9999;
-function sanitizeHorse(raw: unknown, index: number): Horse | null {
+export function sanitizeHorse(raw: unknown, index: number): Horse | null {
   if (!isObject(raw)) return null;
   const rarityValue = num(raw.rarity, 0);
   const values = nums(raw.values, 6, 500).map(v => Math.max(0, Math.min(STAT_SANITY, Math.round(v))));
@@ -303,7 +303,14 @@ function sanitizeGame(data: Data): Game {
     ...(typeof data.loanReadyAt === 'number' ? { loanReadyAt: data.loanReadyAt } : {}),
     ...(typeof data.giftReadyAt === 'number' ? { giftReadyAt: data.giftReadyAt } : {}),
     ...sanitizeTraining(data),
+    ...sanitizeCup(data),
   };
+}
+
+/** オーナーズカップで精算済みの回（発走時刻 ms）。新しい120回分だけ残す */
+function sanitizeCup(data: Data): Partial<Game> {
+  const paid = [...new Set(list(data.cupPaid).filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0))].sort((a, b) => b - a).slice(0, 120);
+  return paid.length ? { cupPaid: paid } : {};
 }
 
 /** 保存データ（どのバージョンでも）を最新の Game に変換する */

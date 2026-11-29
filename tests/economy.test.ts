@@ -912,3 +912,66 @@ test('art variants exist: paddock grey shades and flaxen, flaxen race/gait photo
  const src = fs.readFileSync('app/race-gait-regions.ts', 'utf8');
  assert.equal((src.match(/^ \[\[/gm) ?? []).length, 8);
 });
+
+// ───────── オーナーズカップ（毎週月曜の友だち対抗戦） ─────────
+import { CUP_MIN_FIELD, CUP_RACE, computeCup, cupField, cupRaceAt, cupReplay, cupResultDoc, cupSnapshot, isCupRaceAt, parseCupEntry, parseCupResult, settleCup, type CupEntry } from '../lib/cup';
+
+const cupEntry = (userId: string, horse: ReturnType<typeof initialGame>['horses'][number], jockeyId = 'take', nickname = userId): CupEntry =>
+ parseCupEntry(userId, { nickname, horse: JSON.stringify(cupSnapshot(horse, initialGame().silks)), jockeyId, updatedAt: 1 })!;
+
+test('owners cup runs every Monday 0:00 JST and the deadline is the start', () => {
+ const monday = Date.UTC(2026, 10, 29, 15); // 2026-11-30 0:00 JST
+ assert.equal(cupRaceAt(Date.UTC(2026, 10, 29, 13, 59)), monday); // 日曜 22:59 JST
+ assert.equal(cupRaceAt(monday - 1), monday);
+ assert.equal(cupRaceAt(monday), monday + 604_800_000);
+ assert.ok(isCupRaceAt(monday));
+ assert.ok(!isCupRaceAt(monday + 3_600_000));
+ assert.ok(prizeFor(CUP_RACE, 0) > prizeFor(races.find(r => r.title === '有馬記念')!, 0));
+});
+
+test('owners cup result is deterministic from the week and the stored entries', () => {
+ const raceAt = Date.UTC(2026, 10, 29, 15);
+ const a = initialGame().horses[0], b = { ...initialGame().horses[0], id: 'b1', name: 'ベータ' };
+ const entries = [cupEntry('uid-a', a, 'take'), cupEntry('uid-b', b, 'take')];
+ const first = computeCup(raceAt, entries)!;
+ const again = computeCup(raceAt, [...entries].reverse())!;
+ assert.deepEqual(again, first);
+ assert.equal(first.size, CUP_MIN_FIELD);
+ assert.equal(first.runners.length, CUP_MIN_FIELD);
+ assert.deepEqual(first.uids, ['uid-a', 'uid-b']);
+ // 同じ騎手は1頭だけ（userId 順で先の人）
+ const field = cupField(raceAt, entries);
+ assert.equal(field.filter(e => e.jockeyId === 'take').length, 1);
+ // 保存して読んでも同じ
+ assert.deepEqual(parseCupResult(cupResultDoc(first)), first);
+ // 中継は同じ着順で作り直せる
+ const replay = cupReplay(first, entries, 'uid-a')!;
+ assert.deepEqual(replay.order.map(e => e.number), first.runners.map(r => r.number));
+ assert.ok(replay.order.some(e => e.owned));
+ assert.equal(computeCup(raceAt, []), null);
+});
+
+test('owners cup prize is paid exactly once, also after reload and for a sold horse', () => {
+ const raceAt = Date.UTC(2026, 10, 29, 15);
+ const game = initialGame();
+ const horse = game.horses[0];
+ const result = computeCup(raceAt, [cupEntry('me', horse, 'sugawara')])!;
+ const rank = result.runners.findIndex(r => r.userId === 'me');
+ const once = settleCup(game, [result], 'me');
+ assert.equal(once.settled.length, 1);
+ assert.equal(once.game.points, game.points - 300_000 + prizeFor(CUP_RACE, rank));
+ assert.deepEqual(once.game.cupPaid, [raceAt]);
+ const twice = settleCup(once.game, [result, result], 'me');
+ assert.equal(twice.settled.length, 0);
+ assert.equal(twice.game.points, once.game.points);
+ const reloaded = migrate(JSON.parse(serialize(once.game)));
+ assert.equal(settleCup(reloaded, [result], 'me').game.points, reloaded.points);
+ // 売った後でも持ち主に入る。何週分たまっていてもまとめて1回ずつ
+ const next = computeCup(raceAt + 604_800_000, [cupEntry('me', horse, 'apprentice')])!;
+ const sold = { ...game, horses: game.horses.slice(1) };
+ const both = settleCup(sold, [next, result], 'me');
+ assert.equal(both.settled.length, 2);
+ assert.deepEqual(both.game.cupPaid, [raceAt + 604_800_000, raceAt]);
+ // 出ていない人には入らない
+ assert.equal(settleCup(game, [result], 'someone').settled.length, 0);
+});

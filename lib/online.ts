@@ -189,6 +189,14 @@ export async function fetchStables(leagueId: string): Promise<StableSnapshot[]> 
   });
 }
 
+/** リーグの書き込みに使う接続（ログインしていなければ null）。オーナーズカップ（lib/cup-online.ts）が使う */
+export async function leagueSession() {
+  if (!context?.leagueId) return null;
+  const { db, fs, auth } = await firebase();
+  if (auth.currentUser?.uid !== context.userId) return null;
+  return { db, fs, userId: context.userId, nickname: context.nickname, leagueId: context.leagueId };
+}
+
 // ───────── レース結果・馬券・賞金の共有 ─────────
 export async function postResult(result: Result) {
   if (!context?.leagueId) return;

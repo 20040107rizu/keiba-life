@@ -31,10 +31,13 @@ import { BreedPanel, LeagueView, PedigreeView, RankingView } from './screens';
 import { TrainingReport, TrainingScene, premiumInfo } from './training-scene';
 import { BetTabs, GachaShop, LoadingScreen, RaceBand, RaceTable, SideTile, Silhouette, type GachaKind } from './chrome';
 import { PaddockHero } from './paddock';
+import { CupBanner, OwnersCup } from './owners-cup';
+import { CUP_TITLE, cupDate, cupEligible, cupRaceAt, cupSnapshot, settleCup, type CupResult } from '../lib/cup';
+import { catchUpCups, loadCupWeek, refreshCupEntry, serverNow } from '../lib/cup-online';
 
 const tabs=[['home','ホーム',House],['stable','厩舎',Warehouse],['training','調教',Zap],['gacha','ガチャ',Sparkles],['races','レース',Trophy],['bet','馬券',TicketIcon],['rank','ランキング',BarChart3]] as const;
 const RaceThree=dynamic(()=>import('./race3d/player'),{ssr:false,loading:()=> <section className="broadcast three-loading-shell"><LoadingScreen compact/></section>});
-type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits'|'gacha';
+type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits'|'gacha'|'cup';
 type StableTab='own'|'market'|'breed'|'archive';
 const colors=['#1F6B3A','#C9A24B','#b62837','#22539e','#f7db52','#ffffff','#0B1F33'];
 const colorNames=['グリーン','ゴールド','レッド','ブルー','イエロー','ホワイト','ネイビー'];
@@ -65,6 +68,10 @@ export default function Page(){
  const gachaPending=useRef(false);
  const [result,setResult]=useState<Result>();
  const [raceBalance,setRaceBalance]=useState(0);
+ const [cupResults,setCupResults]=useState<CupResult[]>([]);
+ const [cupLatest,setCupLatest]=useState<CupResult|null>(null);
+ const [cupEntered,setCupEntered]=useState<Record<string,string>>({});
+ const lastCup=useRef(0);
  const [raceAudioDefault,setRaceAudioDefault]=useState(false);
  const [raceAudioMode,setRaceAudioMode]=useState<RaceAudioMode>('both');
  const [coach,setCoach]=useState(-1);
@@ -214,6 +221,36 @@ export default function Page(){
    }
    if(inbox.add(alerts))notify(alerts[0].title+(alerts.length>1?' ほか '+(alerts.length-1)+'件':''));
   }catch{notify('オンラインの情報を取得できませんでした。');}
+  void syncCup(profile,base);
+ }
+ /** オーナーズカップ：締切後の結果を用意して賞金を精算（cupPaid で1回だけ）。締切前は登録した馬の最新の状態を反映 */
+ async function syncCup(profile:Profile,base?:Game,force=false){
+  if(!force&&Date.now()-lastCup.current<120_000)return;
+  lastCup.current=Date.now();
+  try{
+   const key='cup-entered:'+profile.userId;
+   const entered=readDevice<Record<string,string>>(key,{});
+   setCupEntered(entered);
+   const {mine,latest}=await catchUpCups(Object.keys(entered).map(Number));
+   setCupResults(mine);setCupLatest(latest);
+   const raceAt=cupRaceAt(serverNow());
+   const week=await loadCupWeek(raceAt);
+   const own=week?.entries.find(e=>e.userId===profile.userId);
+   const next={...Object.fromEntries(Object.entries(entered).filter(([t])=>Number(t)>raceAt-8*604_800_000))};
+   if(own)next[raceAt]=own.horse.name;else delete next[raceAt];
+   writeDevice(key,next);setCupEntered(next);
+   const current=gameRef.current??base;
+   if(!current)return;
+   const horse=own&&current.horses.find(h=>h.id===own.horse.id);
+   if(own&&horse&&cupEligible(horse))void refreshCupEntry(raceAt,cupSnapshot(horse,current.silks),own).catch(()=>undefined);
+   const {game:paid,settled}=settleCup(current,mine,profile.userId);
+   if(!settled.length)return;
+   commit(paid);
+   const alerts=settled.map(s=>({id:'cup:'+s.raceAt,title:CUP_TITLE+'の結果',detail:cupDate(s.raceAt)+' · '+s.name+' '+s.rank+'着'+(s.prize?'（賞金 '+amount(s.prize)+'円）':''),target:'cup' as const,anchor:'cup-results'}));
+   inbox.add(alerts);
+   const last=settled[settled.length-1];
+   notify(CUP_TITLE+'：'+last.name+'は'+last.rank+'着'+(last.prize?'。賞金 '+amount(settled.reduce((sum,s)=>sum+s.prize,0))+'円が入りました。':'でした。'));
+  }catch{/* 次の同期でやり直す */}
  }
  useEffect(()=>{
   if(!online?.league||busy)return;
@@ -328,9 +365,9 @@ export default function Page(){
   const name=friends.find(f=>f.userId===e.ownerId)?.horses.find(h=>h.id===e.horse.id.split(':').slice(2).join(':'))?.name;
   return name?runnerName({...e,horse:{...e.horse,name}}):runnerName(e);
  }
- const activeTab=view==='training'?'training':view==='horse'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'?'rank':view;
- const headers:Record<View,string>={gacha:'ガチャショップ',home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット'};
- const back:Partial<Record<View,View>>={gacha:'home',horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',inbox:'home',credits:'settings',settings:'home'};
+ const activeTab=view==='training'?'training':view==='horse'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'||view==='cup'?'rank':view;
+ const headers:Record<View,string>={gacha:'ガチャショップ',home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット',cup:'オーナーズカップ'};
+ const back:Partial<Record<View,View>>={gacha:'home',horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',cup:'league',inbox:'home',credits:'settings',settings:'home'};
  const count=activeCount(state);
  const schedule=available(state);
  const today=schedule.filter(item=>item.week===week(state.time));
@@ -362,7 +399,8 @@ export default function Page(){
  const trainingTodo=!readyToAdvance&&state.horses.some(h=>!h.retired&&!isFoal(h)&&!h.injury);
  const registerTodo=!!currentRace&&!currentCard?.registered&&state.horses.some(h=>eligible(h,currentRace));
  const marketNew=state.market.length>0&&marketSeen!==state.time;
- const leagueNew=inbox.items.some(item=>!item.read&&item.target==='league');
+ const cupTodo=!!online?.profile&&!cupEntered[cupRaceAt(serverNow())]&&state.horses.some(cupEligible);
+ const leagueNew=inbox.items.some(item=>!item.read&&(item.target==='league'||item.target==='cup'))||cupTodo;
  const stableAlert=state.horses.some(h=>!h.retired&&h.injury>0);
  const registeredHorse=currentCard?.registered?state.horses.find(h=>h.id===currentCard.registered):undefined;
  const showTitle=!['home','gacha'].includes(view);
@@ -745,7 +783,7 @@ export default function Page(){
      wrap={(e,row)=><RunnerButton key={e.number} picked={selected.includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} select={()=>setSelected(selected.includes(e.number)?selected.filter(n=>n!==e.number):selected.length<picks[ticketType]?[...selected,e.number]:picks[ticketType]===1?[e.number]:selected)}>{row}</RunnerButton>}/>
     {card.tickets.length>0&&<section className="card"><h2>{presale?'購入済み馬券（前売り）':'購入済み馬券'}</h2>{card.tickets.map((t,i)=><p key={i}>{types[t.type]} {t.numbers.map((n,j)=><span className="ticket-number" key={j}>{j>0&&ordered(t.type)&&' → '}{marker(n)}</span>)} · {amount(t.stake)}円</p>)}</section>}
    </>:<section className="card"><h2>購入できるレースがありません</h2><button className="button primary" onClick={()=>go('training')}>次の週へ</button></section>)}
-   {view==='watch'&&result&&<RaceThree key={result.key} result={result} showNumbers={showNumbers} balance={raceBalance} settledBalance={state.points} audioMode={raceAudioMode} initialSound={raceAudioDefault} onFinish={()=>{showResult(result);if(coach===12)setCoach(13);notify(locked?'レース結果が出ました。':'レース結果が出ました。次の週へ進めます。');}}/>}
+   {view==='watch'&&result&&<RaceThree key={result.key} result={result} showNumbers={showNumbers} balance={raceBalance} settledBalance={state.points} audioMode={raceAudioMode} initialSound={raceAudioDefault} onFinish={()=>{if(result.key.startsWith('cup:')){go('cup');return;}showResult(result);if(coach===12)setCoach(13);notify(locked?'レース結果が出ました。':'レース結果が出ました。次の週へ進めます。');}}/>}
    {view==='settings'&&<section className="card"><h1>設定</h1><label className="setting-row"><span><strong>調教師のアドバイス</strong><small>画面下部に今やることを表示します。</small></span><input type="checkbox" checked={advisor} onChange={event=>{setAdvisor(event.target.checked);writeDevice('advisor',event.target.checked);}}/></label><label className="setting-row"><span><strong>ホームのパドック映像</strong><small>次のレースのパドックを動画で流します。オフにすると静止画になります。</small></span><input type="checkbox" checked={paddockFx} onChange={event=>{setPaddockFx(event.target.checked);writeDevice('paddockFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>調教の演出を表示</strong><small>週を進めたとき、調教の様子と能力の伸びを見せます。</small></span><input type="checkbox" checked={trainingFx} onChange={event=>{setTrainingFx(event.target.checked);writeDevice('trainingFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>馬の頭上に馬番を表示</strong><small>3Dレース中継の表示設定です。</small></span><input type="checkbox" checked={showNumbers} onChange={event=>{setShowNumbers(event.target.checked);writeDevice('raceHorseNumbers',event.target.checked);}}/></label><label className="setting-row"><span><strong>観戦開始時にレース音声をオン</strong><small>初期設定はオフです。</small></span>
     <input type="checkbox" checked={raceAudioDefault} onChange={event=>{setRaceAudioDefault(event.target.checked);writeDevice('raceAudioDefault',event.target.checked);}}/></label>
    <label className="setting-row"><span><strong>レース音声の種類</strong><small>観戦画面で音声をオンにしたときの内容</small></span>
@@ -778,6 +816,11 @@ export default function Page(){
     <RankingView game={state} online={online} friends={friends} openLeague={()=>go('league')}/>
    </>}
    {view==='pedigree'&&<PedigreeView horse={horse} game={state}/>}
+   {view==='league'&&onlineConfigured&&<CupBanner entered={online?.profile?cupEntered[cupRaceAt(serverNow())]??null:null} open={()=>go('cup')}/>}
+   {view==='cup'&&<OwnersCup game={state} configured={onlineConfigured} userId={online?.profile.userId} results={cupResults} latest={cupLatest} notify={notify} openSettings={()=>go('settings')}
+    onEntered={(raceAt,name)=>{if(!online?.profile)return;const key='cup-entered:'+online.profile.userId;const next={...readDevice<Record<string,string>>(key,{})};if(name)next[raceAt]=name;else delete next[raceAt];writeDevice(key,next);setCupEntered(next);}}
+    onDeadline={()=>{if(online?.profile)window.setTimeout(()=>void syncCup(online.profile,undefined,true),6000);}}
+    onWatch={replay=>{setRaceBalance(state.points);setResult(replay);go('watch');}}/>}
    {view==='league'&&<LeagueView game={state} configured={onlineConfigured} online={online} friends={friends} feed={feed} busy={busy}
     onRefresh={()=>{if(online)void act(()=>syncLeague(online.profile));}}/>}
   </main>

@@ -131,6 +131,8 @@ export type Game = {
   items?: Record<string, number>;
   /** 今週の有料調教のうち、調教券で予約した馬のID（取り消すと券が戻る） */
   premiumTicket?: string[];
+  /** オーナーズカップ（毎週月曜の友だち対抗戦）で賞金を精算した回の発走時刻（ms）。二重に受け取らないための記録 */
+  cupPaid?: number[];
 };
 
 export type TrainingKind = 'hill' | 'wood' | 'pool' | 'pair' | 'gate' | 'adjust' | 'rest' | 'nursery' | 'abroad';
