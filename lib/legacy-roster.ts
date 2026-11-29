@@ -1,4 +1,4 @@
-import { cpuNames, damNames, horseNames, starterNames, studNames } from './roster';
+import { cpuNames, damNames, legacyHorseTiers, starterNames, studNames } from './roster';
 
 const oldHorseNames = ['ブルームフィールド', 'ルミエールリーフ', 'ヴェルデシエロ', 'ナイトリバー', 'ゴールドフェザー', 'ミストバレー', 'グリーンコメット', 'サクラノヴァ', 'オーシャンリズム', 'シルバーパス', 'メドウベル', 'スカイラピス'];
 const oldCpuNames = ['ハヤテノツバサ', 'ミナモノシラベ', 'ソラカケルユメ', 'ホシクズダンサー', 'アカツキエール', 'カザハナルート', 'シオサイブルー', 'ヨイマチレター', 'ツキアカリロード', 'ハナミズキワルツ', 'フユノオリオン', 'ナツゾラマーチ', 'アキツシマカゼ', 'コハクスプリント', 'ルリイロノアサ', 'ヒスイノカナタ', 'イブキスピリット', 'マドロミカノン', 'タマユラリズム', 'セセラギエコー', 'オボロヅキ', 'キラメキパレード', 'ノハラノヒカリ', 'ミライノトビラ'];
@@ -33,7 +33,7 @@ export function legacyHorseName(id: string, name: string, rarity = 0) {
  const slot = /^market-(\d+)-([0-2])$/.exec(id);
  const oldMarketName = slot && oldHorseNames[(Number(slot[1]) + Number(slot[2]) + 3) % oldHorseNames.length];
  if (market >= 0 && (name === oldMarketName || /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))) {
-  const tier = horseNames[rarity] ?? horseNames[0];
+  const tier = legacyHorseTiers[rarity] ?? legacyHorseTiers[0];
   return tier[market % tier.length];
  }
  if (/^p[sd]+-/.test(id)) {

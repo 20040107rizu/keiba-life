@@ -242,7 +242,7 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
   const horseActions = (kind: GachaKind, price: (n: number) => number, pick?: number) => [1, 10].map(n => ({ label: n + '連まわす', price: formatYen(price(n), true), run: () => onDraw(kind, n, pick) }));
   const items: ShopItem[] = [
     { id: 'horse', name: '新馬ガチャ', image: '/shop/newhorse.webp', say: '新しい仲間をGETしよう！！',
-      rates: <><p className="muted">ピックアップ中の馬（{pickup.horses.map(h => h.name).join('・')}）は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・セリには出ません）。10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p>
+      rates: <><p className="muted">ピックアップの12頭（ディープインパクトなど）は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・ほかのピックアップ・セリには出ません）。10連は、SR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p>
         <OddsList odds={horseGachaOdds(game.time)} /></>,
       actions: horseActions('horse', gachaPrice) },
     ...pickup.horses.map((h, k): ShopItem => { const rate = pickupRates(h.name); return { id: 'pickup-' + k, name: h.name + ' ピックアップ', short: h.name,
@@ -251,7 +251,7 @@ export function GachaShop({ game, activeCount, onDraw, onClose }: {
       thumb: <div className={'pk-thumb k' + k}><HorsePortrait horse={h} view="charge" /></div>,
       say: isSpecialPickup(h.name) ? h.name + '、別格の能力で登場！' : h.name + 'の排出率アップ中！',
       rates: <><p className="muted">{isSpecialPickup(h.name) ? h.name + '（SSR）は別格の能力のため、排出率は' + pct(rate.pick) + 'です。' : h.name + '（SSR）の排出率が上がっています。'}{PICKUP_WEEKS}週ごとに、ピックアップの{PICKUP_COUNT}頭がまとめて入れ替わります（あと{pickup.weeksLeft}週）。</p>
-        <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。ピックアップ中の馬は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・セリには出ません）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p>
+        <p className="muted">{h.name}は、絵に出ている能力のまま入厩します。ピックアップの12頭は、それぞれのピックアップガチャでしか出ません（新馬ガチャ・ほかのピックアップ・セリには出ません）。10連はSR以上が必ず1頭含まれます。厩舎の空きが必要です（現在 {room} 頭分）。</p>
         <OddsList odds={pickupGachaOdds(game.time, k)} /></>,
       actions: horseActions('pickup', gachaPrice, k) }; }),
     { id: 'breeder', name: '繁殖馬ガチャ', image: '/shop/breeding.webp', say: '配合の親になる名馬を迎えよう！',

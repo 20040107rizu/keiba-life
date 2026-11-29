@@ -684,7 +684,7 @@ test('gacha details: per-horse / per-item drop rates sum to 100% for every gacha
    assert.ok(Math.abs(sum(p) - 1) < 1e-9);
    assert.equal(p.groups[0].entries[0].name, names[k]);
    assert.equal(p.groups[0].total, names[k] === 'ディープインパクト' ? 0.01 : 0.02);
-   assert.equal(p.groups[1].entries.length, 9, 'other SSR = 12 SSR names minus the 3 pickups');
+   assert.equal(p.groups[1].entries.length, 18, 'other SSR = the 18 normal SSR names');
   }
  }
  assert.ok(Math.abs(sum(breederGachaOdds([])) - 1) < 1e-9);
@@ -707,4 +707,36 @@ test('gacha details: per-horse / per-item drop rates sum to 100% for every gacha
  const items = drawItems(N), it = itemGachaOdds();
  it.groups.forEach(g => g.entries.forEach(e => assert.ok(Math.abs(items.filter(i => i.name === e.name).length / N - e.rate) < 0.008, e.name)));
  void gachaHorse;
+});
+
+test('the 12 pickup horses only come from their own pickup gacha; normal SSR is a separate roster with no name clashes', async () => {
+ const roster = await import('../lib/roster');
+ const { drawHorses, gachaHorse, makeMarket, pickupNames } = await import('../lib/game');
+ const { drawPickup, breederNames, PICKUP_WEEKS } = await import('../lib/gacha');
+ const { horseGachaOdds, pickupGachaOdds } = await import('../lib/gacha-odds');
+ const { legacyHorseName } = await import('../lib/legacy-roster');
+ const pick = new Set(roster.pickupHorseNames);
+ assert.equal(pick.size, 12);
+ assert.ok(roster.horseNames[2].length >= 15);
+ const others = [...roster.horseNames[0], ...roster.horseNames[1], ...roster.starterNames, ...roster.cpuNames, ...roster.studNames, ...roster.damNames, ...breederNames.mare, ...breederNames.sire];
+ for (const n of roster.horseNames[2]) { assert.ok(!pick.has(n), n); assert.ok(!others.includes(n), n + ' clashes'); }
+ assert.equal(new Set(roster.horseNames[2]).size, roster.horseNames[2].length);
+ // 新馬ガチャ・セリ・ほかのピックアップから、ピックアップの12頭は（期間外でも）出ない
+ for (let i = 0; i < 3000; i++) assert.ok(!pick.has(gachaHorse(2).name));
+ for (let t = 1; t < 400; t++) makeMarket(t).forEach(h => assert.ok(!pick.has(h.name)));
+ for (let period = 0; period < 8; period++) {
+  const time = period * PICKUP_WEEKS + 1, names = pickupNames(time);
+  drawHorses(200, time).forEach(h => assert.ok(!pick.has(h.name)));
+  assert.ok(horseGachaOdds(time).groups.every(g => g.entries.every(e => !pick.has(e.name))));
+  for (let k = 0; k < 3; k++) {
+   const got = Array.from({ length: 60 }, () => drawPickup(10, time, k)).flat();
+   got.forEach(h => assert.ok(!pick.has(h.name) || h.name === names[k], 'pickup ' + names[k] + ' gave ' + h.name));
+   const odds = pickupGachaOdds(time, k);
+   assert.ok(odds.groups.slice(1).every(g => g.entries.every(e => !pick.has(e.name))));
+  }
+ }
+ // 実在の牝馬は牝で出る
+ for (let i = 0; i < 2000; i++) { const h = gachaHorse(2); if (roster.ssrSex[h.name]) assert.equal(h.sex, '牝'); else assert.equal(h.sex, '牡'); }
+ // 古いセーブの馬名の読み替えは以前の表のまま（SSR は旧ピックアップ12頭）
+ assert.equal(legacyHorseName('00000000-0000-0000-0000-000000000000', 'ブルームフィールド', 2), roster.pickupHorseNames[0]);
 });

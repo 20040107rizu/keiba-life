@@ -1,4 +1,4 @@
-import { cpuNames, horseNames, starterNames } from './roster';
+import { cpuNames, horseNames, pickupHorseNames, ssrCoat, ssrSex, starterNames } from './roster';
 import { BOARDING_FEE, DEFAULT_STABLE_CAP, formatYen, LOAN_AMOUNT, LOAN_REPAY_RATE, OWNER_ALLOWANCE, RELIEF_COOLDOWN, RELIEF_THRESHOLD } from './economy';
 import { automaticJockey, jockeyOf } from './jockeys';
 // lib/game.ts
@@ -172,12 +172,18 @@ export const GACHA_CEILING_BONUS = 80;
 export const PICKUP_WEEKS = 4;
 export const PICKUP_COUNT = 3;
 export const pickupPeriod = (time: number) => Math.floor((Math.max(1, time) - 1) / PICKUP_WEEKS);
-/** その週にピックアップされている3頭の馬名（SSRの馬名を3頭ずつ順番に） */
+/** その週にピックアップされている3頭の馬名（ピックアップの12頭を3頭ずつ順番に） */
 export function pickupNames(time: number): string[] {
-  const names = horseNames[2], period = pickupPeriod(time);
+  const names = pickupHorseNames, period = pickupPeriod(time);
   return Array.from({ length: PICKUP_COUNT }, (_, k) => names[(period * PICKUP_COUNT + k) % names.length]);
 }
 
+/** 通常SSRの馬名は実在の馬なので、性別（と分かっている毛色）を合わせる */
+function realSsr(horse: Horse): Horse {
+  if (horse.rarity !== 2) return horse;
+  const coat = ssrCoat[horse.name];
+  return { ...horse, sex: ssrSex[horse.name] ?? '牡', ...(coat === undefined ? {} : { appearance: { ...horse.appearance, coat } }) };
+}
 export function makeMarket(time: number) {
   const random = seeded('market-' + time);
   const qualities = [0, random() < 0.35 ? 1 : 0, random() < MARKET_SSR_RATE ? 2 : 1];
@@ -188,7 +194,7 @@ export function makeMarket(time: number) {
     let index = (time + i + 3) % names.length;
     for (let n = 0; used.has(names[index]) && n < names.length; n++) index = (index + 1) % names.length;
     used.add(names[index]);
-    return makeHorse('market-' + time + '-' + i, names[index], quality, marketBase(quality), random);
+    return realSsr(makeHorse('market-' + time + '-' + i, names[index], quality, marketBase(quality), random));
   });
 }
 /** セリ価格（ランク別）：R 200万 / SR 500万 / SSR 1,500万 */
@@ -221,7 +227,7 @@ export function gachaHorse(quality: number, exclude?: string | Iterable<string>)
   const left = horseNames[quality].filter(n => !skip.has(n));
   const names = left.length ? left : horseNames[quality];
   const horse = makeHorse(crypto.randomUUID(), names[Math.floor(Math.random() * names.length)], quality, gachaBase(quality), Math.random, GACHA_CEILING_BONUS);
-  return quality >= 2 ? { ...horse, potential: capSssCeiling(horse.potential, horse.values) } : horse;
+  return quality >= 2 ? realSsr({ ...horse, potential: capSssCeiling(horse.potential, horse.values) }) : horse;
 }
 export function drawHorse(minQuality = 0, exclude?: Iterable<string>): Horse {
   const roll = Math.random();

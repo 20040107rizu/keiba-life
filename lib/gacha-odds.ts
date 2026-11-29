@@ -2,7 +2,10 @@
 // ガチャの提供割合（1頭・1品ずつ）。実際に引く処理（game.ts の gachaHorse・gacha.ts の drawPickup / drawBreeders / drawItems）と同じ定数・同じ除外から計算する
 import { GACHA_RATES, pickupNames, rarity as rarityNames } from './game';
 import { BREEDER_RATES, ITEMS, ITEM_RATES, breederNames, itemRate, pickupRates } from './gacha';
-import { horseNames } from './roster';
+import { horseNames, pickupHorseNames } from './roster';
+
+/** ピックアップの12頭は、それぞれのピックアップガチャでしか出ない */
+export const PICKUP_ONLY = 'ピックアップの12頭（' + pickupHorseNames.join('・') + '）は、それぞれのピックアップガチャでしか出ません。';
 
 export type OddsEntry = { name: string; rate: number; note?: string };
 export type OddsGroup = { label: string; rarity?: number; total: number; entries: OddsEntry[]; note?: string };
@@ -23,17 +26,17 @@ function horseGroup(quality: number, total: number, exclude: string[]): OddsGrou
 const guaranteeText = (r: { ssr: number; sr: number }, what: string) =>
   `10連は、10回ともRになったとき（約${fmtRate(allRChance(r))}）だけ最後の1${what}をSR以上で引き直します（SSRとSRは ${fmtRate(r.ssr / (r.ssr + r.sr))}：${fmtRate(r.sr / (r.ssr + r.sr))} の比率）。そのため10連全体ではSR以上が上の表より少し出やすくなります。上の割合は1回ごとのものです。`;
 
-/** 新馬ガチャ：SSR・SR・R とも同じランクの中で均等。今期のピックアップ3頭は出ない */
+/** 新馬ガチャ：SSR・SR・R とも同じランクの中で均等。ピックアップの12頭は SSR の馬名に入っていない（念のため今期の3頭も除外） */
 export function horseGachaOdds(time: number): GachaOdds {
   const exclude = pickupNames(time), s = shares(GACHA_RATES);
   return {
     groups: [2, 1, 0].map(q => horseGroup(q, s[q], exclude)),
     guarantee: guaranteeText(GACHA_RATES, '頭'),
-    footnotes: ['ピックアップ中の馬（' + exclude.join('・') + '）は出ません。'],
+    footnotes: [PICKUP_ONLY],
   };
 }
 
-/** k 番目のピックアップガチャ：その馬（別格は1%）・ほかのSSR（今期のピックアップ3頭を除く）・SR・R */
+/** k 番目のピックアップガチャ：その馬（別格は1%）・ほかのSSR（通常SSRの馬名。ピックアップの12頭は出ない）・SR・R */
 export function pickupGachaOdds(time: number, k: number): GachaOdds {
   const names = pickupNames(time), name = names[Math.max(0, Math.min(names.length - 1, k))];
   const rate = pickupRates(name);
@@ -46,7 +49,7 @@ export function pickupGachaOdds(time: number, k: number): GachaOdds {
       horseGroup(1, s[1], names), horseGroup(0, s[0], names),
     ],
     guarantee: guaranteeText(GACHA_RATES, '頭') + `引き直しの1頭が${name}になるのは ${fmtRate(rate.pick / (GACHA_RATES.ssr + GACHA_RATES.sr))}です。`,
-    footnotes: ['ほかのピックアップ中の馬（' + names.filter(n => n !== name).join('・') + '）は出ません。'],
+    footnotes: [PICKUP_ONLY],
   };
 }
 

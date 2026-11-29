@@ -59,7 +59,7 @@ export function pickupFor(time: number) {
 
 /**
  * k 番目のピックアップ馬のガチャを count 回まわす。
- * 「ほかのSSR」には今期のピックアップ3頭の馬名を入れない（表示と違う能力の同名馬が出ないように）
+ * 「ほかのSSR」は通常SSRの馬名から（ピックアップの12頭は通常SSRに入っていないので、ほかのピックアップ馬は出ない）
  */
 export function drawPickup(count: number, time: number, pick = 0, random: () => number = Math.random): Horse[] {
   const { horses: featured } = pickupFor(time);
