@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '../lib/errors';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, Bandage, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
@@ -300,7 +301,7 @@ export default function Page(){
  },[view,online?.profile.userId,online?.league?.id,busy]);
  async function act(task:()=>Promise<void>,done?:string){
   setBusy(true);
-  try{await task();if(done)notify(done);}catch(e){notify(e instanceof Error?e.message:'うまくいきませんでした。');}
+  try{await task();if(done)notify(done);}catch(e){notify(friendlyError(e,'うまくいきませんでした。'));}
   finally{setBusy(false);}
  }
  function commit(updated:Game){
@@ -352,7 +353,7 @@ export default function Page(){
     setTransfer(savedTransferCode(profile.userId));setTransferDraft('');setRestoring(false);
     setCoach(-1);setGame(loaded);gameRef.current=loaded;
     setFriends([]);setFeed([]);go('home');await syncLeague(profile,loaded);
-   }catch{setAccountError('引き継げませんでした。コードと通信状態を確認してください。');}
+   }catch(e){setAccountError(friendlyError(e,'引き継げませんでした。コードと通信状態を確認してください。'));}
    finally{setBusy(false);}
   })();
  }
@@ -521,15 +522,15 @@ export default function Page(){
    commit(updated);
    const item=ITEMS.find(i=>i.id===itemId);
    notify(plan.targets.length+'頭に'+(item?.name??'エサ')+'を与えました。'+(plan.skipped.length?plan.skipped.length+'頭は除外。':''));
-  }catch(error){notify(error instanceof Error?error.message:'与えられませんでした。');}
+  }catch(error){notify(friendlyError(error,'与えられませんでした。'));}
  }
  function purchaseFeed(itemId:string,count:number){
   const item=ITEMS.find(i=>i.id===itemId);
-  try{commit(buyFeed(state,itemId,count,ridingFees));}catch(error){notify(error instanceof Error?error.message:'買えませんでした。');return;}
+  try{commit(buyFeed(state,itemId,count,ridingFees));}catch(error){notify(friendlyError(error,'買えませんでした。'));return;}
   notify((item?.name??'エサ')+'を'+count+'個買いました。');
  }
  function giveFeed(itemId:string){
-  try{commit(feedHorse(state,itemId,horse.id));}catch(error){notify(error instanceof Error?error.message:'与えられませんでした。');return;}
+  try{commit(feedHorse(state,itemId,horse.id));}catch(error){notify(friendlyError(error,'与えられませんでした。'));return;}
   const item=ITEMS.find(i=>i.id===itemId);
   notify(horse.name+'に'+(item?.name??'エサ')+'を与えました。'+(item?.effect??''));
  }
@@ -878,7 +879,7 @@ export default function Page(){
    <p>売却後は厩舎から外れ、成績は殿堂から確認できます。</p>
    <button className="button primary" onClick={()=>{
     try{commit(sellHorse(gameRef.current??state,sale.id));setSale(undefined);setStableTab('own');go('stable');notify(formatYen(quote.price)+'で売却しました。');}
-    catch(e){setSale(undefined);notify(e instanceof Error?e.message:'売却できませんでした。');}
+    catch(e){setSale(undefined);notify(friendlyError(e,'売却できませんでした。'));}
    }}>売却を確定</button>
   </Sheet>;})()}
   {rename!==undefined&&<Sheet title="名前を変更" close={()=>setRename(undefined)}>

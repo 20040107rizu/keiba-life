@@ -259,3 +259,9 @@ npm run dev         # http://localhost:3000
 - 書き出し（すべて不透明PNG）：`icon-512.png`・`icon-192.png`（manifest の any）、`apple-touch-icon.png` 180（layout の icons.apple）、`favicon-48.png`＋192（icons.icon）、`icon-maskable-512.png`（manifest の maskable：元画像を66%に縮め、まわりは元画像の端を折り返してぼかした背景。円形に切られても文字が残る）。
 - Service Worker の cacheName を `keiba-life-v11-icon` に上げた（アイコンはキャッシュ優先のため）。iOS はホーム画面のアイコンを追加時に保存するので、すでに追加した人は削除して追加し直すまで古いアイコンのまま。
 
+## 引き継ぎコードの修正（v16.28）
+- 原因：引き継ぎコードは「コードから作った見えないメール（`<sha256>@transfer.keiba-life.invalid`）＋パスワード」を匿名ユーザーにひも付ける仕組み（発行＝`linkWithCredential`、引き継ぎ＝`signInWithEmailAndPassword`）なのに、Firebase のメール／パスワード方式が無効だった（`auth/operation-not-allowed`）。
+- 対応：`firebase.json` に `auth.providers`（anonymous・emailPassword を true）を書き、`firebase deploy --only auth` で有効化（2026-11-30）。プレイヤーにはメールもパスワードも見せない（ログイン画面は作らない）。GitHub Actions は hosting だけを出すので、auth の設定を変えたら手で `--only auth` を出す。
+- 引き継ぐ前に、その端末のいまのセーブを `keiba-life-before-transfer`（localStorage と IndexedDB）に控える。
+- エラー文：`friendlyError`（lib/errors.ts）が Firebase の英語のエラーを日本語の案内に置きかえる（通知・アカウント画面・カップ・売却など）。
+

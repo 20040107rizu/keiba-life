@@ -152,11 +152,22 @@ export async function restoreTransfer(raw: string) {
     const nickname = owner.data()?.nickname;
     if (typeof text !== 'string' || typeof nickname !== 'string') throw new Error('引き継ぐセーブが見つかりません。');
     const game = migrate(JSON.parse(text));
+    // 引き継ぐ前に、この端末のいまのセーブを控えておく（間違えて引き継いでも戻せるように。v16.28）
+    try {
+      const before = window.localStorage.getItem(SAVE_KEY);
+      if (before) {
+        const tag = (window.localStorage.getItem(SAVE_KEY + '-owner') ?? '') + '@' + new Date().toISOString();
+        window.localStorage.setItem(SAVE_KEY + '-before-transfer', before);
+        window.localStorage.setItem(SAVE_KEY + '-before-transfer-owner', tag);
+        await backupStore().put(SAVE_KEY + '-before-transfer', before).catch(() => undefined);
+      }
+    } catch { /* 容量不足でも引き継ぎは続ける（クラウドには前の名前のセーブが残る） */ }
     await au.signInWithEmailAndPassword(auth, email, password);
     const profile = { userId: uid, nickname };
     context = { ...profile, leagueId: MAIN_LEAGUE };
     window.localStorage.setItem(SAVE_KEY, text);
     window.localStorage.setItem(SAVE_KEY + '-owner', uid);
+    await backupStore().put(SAVE_KEY, text).then(() => backupStore().put(SAVE_KEY + '-owner', uid)).catch(() => undefined);
     window.localStorage.setItem(transferKey(uid), password.match(/.{5}/g)!.join('-'));
     return { profile, game };
   } finally {

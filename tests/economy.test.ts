@@ -1160,3 +1160,15 @@ test('owners cup from 12/7: only entered horses run (even 1), past weeks keep th
  assert.ok(parseCupResult(cupResultDoc(old)));
  assert.equal(Object.keys(cupResultDoc(old)).includes('v'), false);
 });
+
+test('raw Firebase errors become friendly Japanese messages; our own messages pass through', async () => {
+ const { friendlyError } = await import('../lib/errors');
+ const fb = (code: string) => Object.assign(new Error('Firebase: Error (' + code + ').'), { code });
+ assert.equal(friendlyError(fb('auth/operation-not-allowed')), 'いまは使えません。しばらくしてからもう一度お試しください。');
+ assert.match(friendlyError(fb('auth/network-request-failed')), /通信できませんでした/);
+ assert.match(friendlyError(fb('auth/invalid-credential')), /コードが違います/);
+ assert.match(friendlyError(new Error('Firebase: Error (auth/something-new).'), 'できませんでした。'), /できませんでした/);
+ assert.equal(friendlyError(new Error('先に名前を登録してください。')), '先に名前を登録してください。');
+ assert.equal(friendlyError(new Error('Unexpected token'), 'だめでした。'), 'だめでした。');
+ assert.ok(!/Firebase|auth\//.test(friendlyError(fb('permission-denied'))));
+});

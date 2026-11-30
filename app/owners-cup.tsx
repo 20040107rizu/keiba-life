@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '../lib/errors';
 // オーナーズカップ：毎週月曜 0:00（日本時間）発走の友だち対抗戦（計算は lib/cup.ts、通信は lib/cup-online.ts）
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ChevronRight, MapPin, PlayCircle, RefreshCw, Trophy } from 'lucide-react';
@@ -86,12 +87,12 @@ export function OwnersCup(p: Props) {
    p.notify(mine ? '出走登録を変更しました。' : chosen.name + 'を' + CUP_TITLE + 'に登録しました。');
    setHorseId(undefined); setJockeyId(undefined);
    await reload();
-  } catch (e) { p.notify(e instanceof Error ? e.message : '登録できませんでした。'); await reload(); } finally { setBusy(false); }
+  } catch (e) { p.notify(friendlyError(e,'登録できませんでした。')); await reload(); } finally { setBusy(false); }
  }
  async function withdraw() {
   setBusy(true);
   try { await withdrawCupEntry(raceAt); p.onEntered(raceAt, null); p.notify('出走登録を取り消しました。'); await reload(); }
-  catch (e) { p.notify(e instanceof Error ? e.message : '取り消せませんでした。'); } finally { setBusy(false); }
+  catch (e) { p.notify(friendlyError(e,'取り消せませんでした。')); } finally { setBusy(false); }
  }
  async function watch(result: CupResult) {
   setBusy(true);

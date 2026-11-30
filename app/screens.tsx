@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '../lib/errors';
 // 追加画面：配合・血統表・リーグ（友だち対戦）・ランキング
 import { useState } from 'react';
 import { BarChart3, Dna, RefreshCw, Ticket as TicketIcon, Trophy, Users } from 'lucide-react';
@@ -53,7 +54,7 @@ export function BreedPanel({game,reserved,commit,notify}:{game:Game;reserved:num
    </div>
    <button className="button gold-button" disabled={!!block} onClick={()=>{
     if(ib.blood>=0.3&&!window.confirm('危険な近親配合です。本当に種付けしますか？'))return;
-    try{commit(breed(game,sire,dam));notify(dam.name+'が'+sire.name+'の仔を受胎しました。');}catch(e){notify(e instanceof Error?e.message:'種付けできませんでした。');}
+    try{commit(breed(game,sire,dam));notify(dam.name+'が'+sire.name+'の仔を受胎しました。');}catch(e){notify(friendlyError(e,'種付けできませんでした。'));}
    }}><Dna size={17}/>種付けする{fee?' · '+amount(fee)+'円':''}</button>
    {block&&<p className="muted">{block}</p>}
   </section>}
