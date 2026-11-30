@@ -1,5 +1,5 @@
-const cacheName = 'keiba-life-v10-version-check';
-const core = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/hero.webp', '/horse-0.webp', '/horse-1.webp', '/horse-2.webp', '/racehorse.webp', '/grandstand.webp', '/gacha-stable.webp', '/race-woodland.webp', '/trainer.webp'];
+const cacheName = 'keiba-life-v11-icon';
+const core = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-48.png', '/hero.webp', '/horse-0.webp', '/horse-1.webp', '/horse-2.webp', '/racehorse.webp', '/grandstand.webp', '/gacha-stable.webp', '/race-woodland.webp', '/trainer.webp'];
 self.addEventListener('install', event => {
  event.waitUntil((async () => {
   const cache = await caches.open(cacheName);

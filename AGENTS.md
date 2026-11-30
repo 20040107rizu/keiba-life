@@ -254,3 +254,8 @@ npm run dev         # http://localhost:3000
 - 賞金：着順どおり `prizeFor`（1〜5着）。出走が5頭より少なければ、その頭数の着までしか払われない（1頭なら1着の10億円だけ）。
 - 中継・結果は少頭数でもそのまま（1頭なら「2着との差」を出さない、単勝 1.0倍）。
 
+## ホーム画面アイコン（v16.27）
+- 元画像 `public/icon-source.jpg`（1024×1024：夕暮れの芝を正面へ駆ける栗毛の馬、紺の空、右に夕日、下に金の明朝「競馬ライフ」）。ユーザーが4案から選んだもの。
+- 書き出し（すべて不透明PNG）：`icon-512.png`・`icon-192.png`（manifest の any）、`apple-touch-icon.png` 180（layout の icons.apple）、`favicon-48.png`＋192（icons.icon）、`icon-maskable-512.png`（manifest の maskable：元画像を66%に縮め、まわりは元画像の端を折り返してぼかした背景。円形に切られても文字が残る）。
+- Service Worker の cacheName を `keiba-life-v11-icon` に上げた（アイコンはキャッシュ優先のため）。iOS はホーム画面のアイコンを追加時に保存するので、すでに追加した人は削除して追加し直すまで古いアイコンのまま。
+
