@@ -11,6 +11,8 @@ import { applyBulkFeed, applyBulkPremium } from '../lib/bulk';
 import { BulkCare } from './bulk-care';
 import { FeedShop } from './feed-shop';
 import { ResultMoney } from './result-money';
+import { BetPlanner, PlanPicks, PurchasedTickets } from './bet-modes';
+import { checkPlan, expandPlan, encodePlan, maxAxes, modeLabel, modesFor, type BetMode, type BetPlan } from '../lib/multi-bet';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
 import { EntryInfo, HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
 import { registrationPreview } from '../lib/registration-preview';
@@ -52,7 +54,14 @@ export default function Page(){
  const [horseId,setHorseId]=useState('');
  const [raceChoice,setRaceChoice]=useState<Race>();
  const [ticketType,setTicketType]=useState(0);
- const [selected,setSelected]=useState<number[]>([]);
+ const [selected,setSelectedRaw]=useState<number[]>([]);
+ // 馬券の買い方（v16.29）：通常は selected、ボックス・ながし・フォーメーションは cols（列ごとの馬）
+ const [betMode,setBetMode]=useState<BetMode>('normal');
+ const [cols,setCols]=useState<number[][]>([[],[],[]]);
+ const [col,setCol]=useState(0);
+ const [multi,setMulti]=useState(false);
+ const [axisPos,setAxisPos]=useState<number[]|undefined>();
+ const setSelected=(v:number[])=>{setSelectedRaw(v);if(!v.length){setCols([[],[],[]]);setCol(0);}};
  const [stakeText,setStakeText]=useState('100');
  const stake=Number(stakeText||0);
  const [stableSort,setStableSortState]=useState<StableSort>('total');
@@ -395,6 +404,12 @@ export default function Page(){
   ? (ridingFees?'騎乗料を差し引いた購入可能額を超えています。':'所持金を超えています。')
   : stake<100?'100円以上を入力してください。':stake%100?'100円単位で入力してください。':'';
  const setStake=(value:number)=>setStakeText(String(value));
+ const mode:BetMode=modesFor(ticketType).includes(betMode)?betMode:'normal';
+ const betPlan:BetPlan=mode==='normal'?{type:ticketType,mode,cols:[selected]}
+  :{type:ticketType,mode,cols:mode==='box'?[cols[0]]:mode==='nagashi'?[cols[0].slice(0,maxAxes(ticketType)),cols[1]]:cols.slice(0,picks[ticketType]),
+   ...(mode==='nagashi'&&ordered(ticketType)?(multi?{multi:true}:{pos:axisPos}):{})};
+ const combos=expandPlan(betPlan);
+ const betCheck=checkPlan(betPlan,stake,betFunds,card?.tickets.length??0);
  const sortedHorses=sortHorses(state.horses,stableSort);
  function currentName(e:Entry){
   if(e.owned)return runnerName({...e,horse:{...e.horse,name:horseName(state,e.horse.id,e.horse.name)}});
@@ -585,7 +600,7 @@ export default function Page(){
   notify(value?'出走登録しました。'+(fee?' 登録料 '+formatYen(fee):''):'出走登録を解除しました。');
  }
  function buy(){
-  if(!targetRace||!card||selected.length!==picks[ticketType]||stakeError)return;
+  if(!targetRace||!card||!combos.length||stakeError||betCheck.error)return;
   if(targetRace.week!==week(state.time)&&targetRace.week!==available(state).find(r=>r.week>week(state.time))?.week)return;
   const registered=state.horses.find(h=>h.id===card.registered);
   if(registered&&!card.tickets.length&&!eligible(registered,targetRace)){
@@ -593,10 +608,13 @@ export default function Page(){
    return;
   }
   const key=raceKey(state.time,targetRace);
-  commit({...state,points:state.points-stake,spent:state.spent+stake,cards:{...state.cards,[key]:{...card,tickets:[...card.tickets,{type:ticketType,numbers:selected,stake}]}}});
+  const g=mode==='normal'?undefined:encodePlan(betPlan,Date.now().toString(36));
+  const bought=combos.map(numbers=>g?{type:ticketType,numbers,stake,g}:{type:ticketType,numbers,stake});
+  const total=stake*bought.length;
+  commit({...state,points:state.points-total,spent:state.spent+total,cards:{...state.cards,[key]:{...card,tickets:[...card.tickets,...bought]}}});
   setSelected([]);
   if(coach===9||coach===10)setCoach(11);
-  notify(amount(stake)+'円 の馬券を購入しました。'+(targetRace.week!==week(state.time)?'（前売り・第'+targetRace.week+'週に精算）':''));
+  notify((bought.length>1?bought.length+'点 合計 ':'')+formatYen(total)+' の馬券を購入しました。'+(targetRace.week!==week(state.time)?'（前売り・第'+targetRace.week+'週に精算）':''));
  }
  function start(r:Race,skipPrompt=false){
   if(week(state.time)!==r.week)return;
@@ -680,9 +698,32 @@ export default function Page(){
  const presaleWeek=schedule.find(r=>r.week>week(state.time))?.week;
  const presale=!!targetRace&&!canRace&&targetRace.week===presaleWeek;
  const canSell=canRace||presale;
- const completePick=selected.length===picks[ticketType];
- const canBuy=canSell&&completePick&&!stakeError;
- const estimate=canBuy&&odds?odds(ticketType,selected,stake):0;
+ const completePick=combos.length>0;
+ const canBuy=canSell&&completePick&&!stakeError&&!betCheck.error;
+ const rates=canBuy&&odds&&combos.length<=300?combos.map(c=>odds(ticketType,c,stake)):[];
+ const estimate=rates.length?Math.min(...rates):0;
+ const estimateMax=rates.length?Math.max(...rates):0;
+ const pickHint=mode==='normal'?'あと'+(picks[ticketType]-selected.length)+(ticketType===2?'枠':'頭')+'選んでください。'
+  :mode==='box'?(cols[0].length<picks[ticketType]?'ボックスにする'+(ticketType===2?'枠':'馬')+'を'+picks[ticketType]+'つ以上選んでください。':'')
+  :mode==='nagashi'?(!cols[0].length?'まず軸を選んでください（'+maxAxes(ticketType)+'頭まで）。':'相手を選んでください（上の「相手」を押してから選択）。')
+  :'各列に馬を選んでください（列を切り替えて選択）。同じ馬を2つの列に入れてもOK。';
+ const tagFor=(n:number)=>{
+  if(mode==='nagashi')return cols[0].includes(n)?'軸':cols[1].includes(n)?'相手':undefined;
+  if(mode==='formation'){const at=cols.slice(0,picks[ticketType]).map((c,i)=>c.includes(n)?i+1:0).filter(Boolean);return at.length?at.join('・')+(ordered(ticketType)?'着':'頭目'):undefined;}
+  return undefined;
+ };
+ const tapRunner=(n:number)=>{
+  if(mode==='normal'){setSelectedRaw(selected.includes(n)?selected.filter(x=>x!==n):selected.length<picks[ticketType]?[...selected,n]:picks[ticketType]===1?[n]:selected);return;}
+  const c=mode==='box'?0:col;
+  const next=cols.map(x=>[...x]);
+  if(next[c].includes(n))next[c]=next[c].filter(x=>x!==n);
+  else{
+   if(mode==='nagashi'&&c===0&&next[0].length>=maxAxes(ticketType)){notify('軸は'+maxAxes(ticketType)+'頭までです。');return;}
+   next[c].push(n);
+   if(mode==='nagashi')next[1-c]=next[1-c].filter(x=>x!==n);
+  }
+  setCols(next);
+ };
  const showFirstRace=view==='home'&&!state.history.length&&!!upcoming&&coach<=0;
  function openFirstRace(){
   if(!upcoming)return;
@@ -815,9 +856,9 @@ export default function Page(){
     <details className="card ticket-help" key={ticketType}><summary><CircleHelp size={17}/>{types[ticketType]}とは？</summary><p>{ticketHelp[ticketType]}</p></details>
     <RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} picked={selected} active={ticketType}
      tabs={<BetTabs active={ticketType} onInfo={()=>go('home')} onType={i=>{setTicketType(i);setSelected([]);}}/>}
-     caption={<p className="rt-note runners-note">{ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を'}{picks[ticketType]}つ選択　<b>名前を長押しで詳細</b>{card.entries.some(e=>e.owned)&&<span className="own-note">「自分の馬」を含む馬券も買えます</span>}</p>}
-     wrap={(e,row)=><RunnerButton key={e.number} picked={selected.includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} select={()=>setSelected(selected.includes(e.number)?selected.filter(n=>n!==e.number):selected.length<picks[ticketType]?[...selected,e.number]:picks[ticketType]===1?[e.number]:selected)}>{row}</RunnerButton>}/>
-    {card.tickets.length>0&&<section className="card"><h2>{presale?'購入済み馬券（前売り）':'購入済み馬券'}</h2>{card.tickets.map((t,i)=><p key={i}>{types[t.type]} {t.numbers.map((n,j)=><span className="ticket-number" key={j}>{j>0&&ordered(t.type)&&' → '}{marker(n)}</span>)} · {amount(t.stake)}円</p>)}</section>}
+     caption={<><BetPlanner type={ticketType} mode={mode} setMode={m=>{setBetMode(m);setSelected([]);}} cols={cols} col={col} setCol={setCol} multi={multi} setMulti={setMulti} axisPos={axisPos} setAxisPos={setAxisPos} points={combos.length}/><p className="rt-note runners-note">{picks[ticketType]>=2?'':(ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を')+picks[ticketType]+'つ選択　'}<b>名前を長押しで詳細</b>{card.entries.some(e=>e.owned)&&<span className="own-note">「自分の馬」を含む馬券も買えます</span>}</p></>}
+     wrap={(e,row)=><RunnerButton key={e.number} picked={mode==='normal'?selected.includes(e.number):cols[mode==='box'?0:col].includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} tag={mode==='normal'?undefined:tagFor(e.number)} select={()=>tapRunner(e.number)}>{row}</RunnerButton>}/>
+    {card.tickets.length>0&&<PurchasedTickets tickets={card.tickets} title={presale?'購入済み馬券（前売り）':'購入済み馬券'}/>}
    </>:<section className="card"><h2>購入できるレースがありません</h2><button className="button primary" onClick={()=>go('training')}>次の週へ</button></section>)}
    {view==='watch'&&result&&<RaceThree key={result.key} result={result} showNumbers={showNumbers} balance={raceBalance} settledBalance={state.points} audioMode={raceAudioMode} initialSound={raceAudioDefault} onFinish={()=>{if(result.key.startsWith('cup:')){go('cup');return;}showResult(result);if(coach===12)setCoach(13);notify(locked?'レース結果が出ました。':'レース結果が出ました。次の週へ進めます。');}}/>}
    {view==='settings'&&<section className="card"><h1>設定</h1><label className="setting-row"><span><strong>調教師のアドバイス</strong><small>画面下部に今やることを表示します。</small></span><input type="checkbox" checked={advisor} onChange={event=>{setAdvisor(event.target.checked);writeDevice('advisor',event.target.checked);}}/></label><label className="setting-row"><span><strong>ホームのパドック映像</strong><small>次のレースのパドックを動画で流します。オフにすると静止画になります。</small></span><input type="checkbox" checked={paddockFx} onChange={event=>{setPaddockFx(event.target.checked);writeDevice('paddockFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>調教の演出を表示</strong><small>週を進めたとき、調教の様子と能力の伸びを見せます。</small></span><input type="checkbox" checked={trainingFx} onChange={event=>{setTrainingFx(event.target.checked);writeDevice('trainingFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>馬の頭上に馬番を表示</strong><small>3Dレース中継の表示設定です。</small></span><input type="checkbox" checked={showNumbers} onChange={event=>{setShowNumbers(event.target.checked);writeDevice('raceHorseNumbers',event.target.checked);}}/></label><label className="setting-row"><span><strong>観戦開始時にレース音声をオン</strong><small>初期設定はオフです。</small></span>
@@ -912,16 +953,16 @@ export default function Page(){
     <button className="advisor-link" onClick={advisorAction.action}>{advisorAction.label}<ArrowRight size={13}/></button>
    </aside>}
    {showTicketDock&&targetRace?<section id="ticket-order" className="ticket-dock" aria-label="馬券の購入内容">
-    <div className="ticket-summary"><strong>{types[ticketType]}</strong><span className="ticket-picks">
-     {selected.length?selected.map((n,i)=><span className="ticket-number" key={n}>{i>0&&ordered(ticketType)&&' → '}{marker(n)}</span>):'未選択'}
-    </span>{estimate>0&&<span className="ticket-estimate">参考 {estimate.toFixed(1)}倍</span>}</div>
-    {canSell?<>{presale&&<p className="presale-note"><b>前売り</b>第{targetRace.week}週の発走時に精算します。払戻は確定オッズで計算します（今の倍率は参考）。</p>}<label className="stake-label">購入金額 <span><input inputMode="numeric" value={stakeText?amount(stake):''} onChange={e=>{
+    <div className="ticket-summary"><strong>{types[ticketType]}{mode!=='normal'&&<small className="ticket-mode">{modeLabel[mode]}{betPlan.multi?' マルチ':''}</small>}</strong><span className="ticket-picks">
+     <PlanPicks type={ticketType} mode={mode} cols={cols} selected={selected}/>
+    </span>{estimate>0&&<span className="ticket-estimate">参考 {estimate.toFixed(1)}{estimateMax>estimate+0.05?'〜'+estimateMax.toFixed(1):''}倍</span>}</div>
+    {canSell?<>{presale&&<p className="presale-note"><b>前売り</b>第{targetRace.week}週の発走時に精算します。払戻は確定オッズで計算します（今の倍率は参考）。</p>}<label className="stake-label">{mode==='normal'?'購入金額':'1点あたり'} <span><input inputMode="numeric" value={stakeText?amount(stake):''} onChange={e=>{
      const value=e.target.value.normalize('NFKC').replaceAll(',','');if(/^\d{0,16}$/.test(value))setStakeText(value);
     }}/><span>円</span></span></label>
     <div className="stake-chips">{[1000,10000,100000].map(n=><button type="button" className="chip" key={n} onClick={()=>setStake(stake+n)}>+{amount(n)}</button>)}
      <button type="button" className="chip" onClick={()=>setStake(Math.floor(betFunds/100)*100)}>全額</button><button type="button" className="chip" onClick={()=>setStakeText('')}>クリア</button>
     </div>
-    <p className={stakeError?'danger ticket-status':'ticket-status'} role="status">{stakeError||(!completePick?'あと'+(picks[ticketType]-selected.length)+(ticketType===2?'枠':'頭')+'選んでください。':'購入後も買い足せます。')}</p>
+    <p className={stakeError?'danger ticket-status':'ticket-status'} role="status">{stakeError||betCheck.error||(!completePick?pickHint:mode==='normal'?'購入後も買い足せます。':<><b>{combos.length}点</b> × {amount(stake)}円 = <b><Yen value={betCheck.total}/></b></>)}</p>
     <div className="ticket-actions"><button className={'button '+(completePick?'gold-button':'outline')} disabled={!canBuy} onClick={buy}><TicketIcon size={17}/>馬券を買う</button>
      {canRace?<button className={'button '+(completePick?'outline':'gold-button')} data-coach="start-race" onClick={()=>start(targetRace,true)}><Flag size={17}/>レースを見る</button>
       :<button className="button outline" data-coach="week" onClick={()=>moveTime(false)}>次の週へ進む</button>}</div></>:<div className="ticket-actions"><span>第{targetRace.week}週に発売</span><button className="button gold-button" data-coach="week" onClick={()=>moveTime(false)}>次の週へ進む</button></div>}

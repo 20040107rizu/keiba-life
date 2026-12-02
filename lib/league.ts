@@ -83,7 +83,7 @@ export function sharedResult(result: Result, nickname: string): Omit<SharedResul
     venue: result.race.venue, surface: result.race.surface, distance: result.race.distance,
     order: result.order.map(e => ({ number: e.number, name: e.horse.name, ...(e.owned || e.ownerId ? { horseId: e.owned ? e.horse.id : e.horse.id.split(':').slice(2).join(':'), ...(e.ownerId ? { ownerId: e.ownerId } : {}) } : {}), owner: e.owned ? nickname : e.owner ?? null })),
     time: result.times[0] ?? 0, prize: result.prize,
-    tickets: result.tickets.map((t, i) => ({ ...t, payout: result.payouts[i] ?? 0 })),
+    tickets: result.tickets.map((t, i) => ({ type: t.type, numbers: t.numbers, stake: t.stake, payout: result.payouts[i] ?? 0 })),
   };
 }
 

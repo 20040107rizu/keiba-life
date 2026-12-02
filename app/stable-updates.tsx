@@ -74,13 +74,13 @@ export function RunnerSheet({ entry, race, game, close }: { entry: Entry; race: 
  </Sheet>;
 }
 
-export function RunnerButton({ children, picked, select, details }: { children: ReactNode; picked: boolean; select: () => void; details: () => void }) {
+export function RunnerButton({ children, picked, select, details, tag }: { children: ReactNode; picked: boolean; select: () => void; details: () => void; /** ながし・フォーメーションで入っている列（「軸」「1・2着」など） */ tag?: string }) {
  const hold=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
  const start=useRef({x:0,y:0});
  const opened=useRef(false);
  const stop=()=>clearTimeout(hold.current);
  useEffect(()=>()=>clearTimeout(hold.current),[]);
- return <button type="button" className={'runner '+(picked?'picked':'')} aria-pressed={picked}
+ return <button type="button" className={'runner '+(picked?'picked':'')+(tag?' tagged':'')} aria-pressed={picked} data-tag={tag}
   onPointerDown={e=>{opened.current=false; if(!e.isPrimary||e.button!==0||!(e.target as HTMLElement).closest('.runner-identity'))return;
    start.current={x:e.clientX,y:e.clientY};hold.current=setTimeout(()=>{opened.current=true;details();},500);}}
   onPointerMove={e=>{if(Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>10)stop();}}

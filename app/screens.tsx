@@ -112,7 +112,9 @@ export function LeagueView(p:LeagueProps){
     <div className="schedule-title"><span><strong>{r.title}</strong> <small className="muted">{displayName(r.userId,r.nickname)}さんの開催</small></span><Grade level={r.level}/></div>
     <p className="muted">{r.venue} · {r.surface}{r.distance}m · 厩舎賞金 {amount(r.prize)}円</p>
     {r.order.slice(0,3).map((o,i)=><div className="result-row" key={i}><b>{i+1}着</b>{marker(o.number)}<span>{o.horseId?(o.ownerId||r.userId)!==profile.userId?(stableOf(o.ownerId??r.userId)?.names?.[o.horseId]??stableOf(o.ownerId??r.userId)?.horses.find(h=>h.id===o.horseId)?.name??o.name):horseName(p.game,o.horseId,o.name):o.name}{o.owner?'（'+displayName(o.ownerId??r.userId,o.owner)+'）':''}</span></div>)}
-    {r.tickets.map((t,i)=><p key={i} className="feed-ticket">{types[t.type]} {t.numbers.join(ordered(t.type)?' → ':' − ')} · {amount(t.stake)}円 <b className={t.payout?'green':''}>{t.payout?'払戻 '+amount(t.payout)+'円':'不的中'}</b></p>)}
+    {feedTickets(r.tickets).map((t,i)=>'count' in t
+     ?<p key={i} className="feed-ticket">{types[t.type]} {t.count}点 · {amount(t.stake)}円 <b className={t.payout?'green':''}>{t.payout?'的中 '+t.hits.map(ns=>ns.join(ordered(t.type)?' → ':' − ')).join('、')+' 払戻 '+amount(t.payout)+'円':'不的中'}</b></p>
+     :<p key={i} className="feed-ticket">{types[t.type]} {t.numbers.join(ordered(t.type)?' → ':' − ')} · {amount(t.stake)}円 <b className={t.payout?'green':''}>{t.payout?'払戻 '+amount(t.payout)+'円':'不的中'}</b></p>)}
    </div>)}
    {!p.feed.length&&<p className="muted">まだ結果がありません。レースを開催すると、ここに共有されます。</p>}
   </section>
@@ -136,4 +138,20 @@ export function RankingView({game,online,friends,openLeague}:{game:Game;online?:
   </section>
   {!inLeague&&<button className="button outline" onClick={openLeague}><Users size={16}/>友だちとリーグで競う</button>}
  </>;
+}
+
+/** みんなの結果の馬券：同じ券種が4点以上なら（ボックスなど）1行にまとめる */
+type FeedTicket={type:number;numbers:number[];stake:number;payout:number};
+function feedTickets(tickets:FeedTicket[]):(FeedTicket|{type:number;count:number;stake:number;payout:number;hits:number[][]})[]{
+ const many=new Set(tickets.map(t=>t.type).filter((t,_,all)=>all.filter(x=>x===t).length>3));
+ const out:(FeedTicket|{type:number;count:number;stake:number;payout:number;hits:number[][]})[]=[];
+ const seen=new Set<number>();
+ for(const t of tickets){
+  if(!many.has(t.type)){out.push(t);continue;}
+  if(seen.has(t.type))continue;
+  seen.add(t.type);
+  const same=tickets.filter(x=>x.type===t.type);
+  out.push({type:t.type,count:same.length,stake:same.reduce((a,x)=>a+x.stake,0),payout:same.reduce((a,x)=>a+x.payout,0),hits:same.filter(x=>x.payout>0).map(x=>x.numbers)});
+ }
+ return out;
 }

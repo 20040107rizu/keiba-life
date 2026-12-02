@@ -2,6 +2,7 @@
 
 import { ordered, types, type Result } from '../lib/game';
 import { officialPayouts, ticketSummary } from '../lib/payouts';
+import { groupTickets } from '../lib/multi-bet';
 import { Yen } from './ui';
 
 const yen = (n: number) => n.toLocaleString('ja-JP') + '円';
@@ -22,12 +23,25 @@ export function ResultMoney({ result }: { result: Result }) {
       {result.prize > 0 && <p className="muted">厩舎賞金 <b><Yen value={result.prize}/></b>（馬券とは別に入りました）</p>}
       {mine.rows.length ? <table className="money-table">
         <thead><tr><th scope="col">券種・組み合わせ</th><th scope="col">賭け金</th><th scope="col">倍率</th><th scope="col">払戻</th></tr></thead>
-        <tbody>{mine.rows.map((r, i) => <tr key={i} className={r.paid > 0 ? 'hit' : ''}>
-          <th scope="row"><b>{types[r.ticket.type]}</b> {comboText(r.ticket.type, r.ticket.numbers)}</th>
-          <td><Yen value={r.ticket.stake}/></td>
-          <td>{r.rate ? r.rate.toFixed(1) + '倍' : '—'}</td>
-          <td>{r.paid > 0 ? <strong><Yen value={r.paid}/></strong> : <span className="muted">不的中</span>}</td>
-        </tr>)}</tbody>
+        <tbody>{groupTickets(result.tickets).map((g, i) => {
+          const rows = g.indexes.map(k => mine.rows[k]);
+          const paid = rows.reduce((a, r) => a + r.paid, 0);
+          const hits = rows.filter(r => r.paid > 0);
+          if (!g.plan) { const r = rows[0]; return <tr key={i} className={r.paid > 0 ? 'hit' : ''}>
+            <th scope="row"><b>{types[r.ticket.type]}</b> {comboText(r.ticket.type, r.ticket.numbers)}</th>
+            <td><Yen value={r.ticket.stake}/></td>
+            <td>{r.rate ? r.rate.toFixed(1) + '倍' : '—'}</td>
+            <td>{r.paid > 0 ? <strong><Yen value={r.paid}/></strong> : <span className="muted">不的中</span>}</td>
+          </tr>; }
+          // ボックス・ながし・フォーメーション：1行にまとめ、当たった組み合わせを下に出す
+          return <tr key={i} className={'group' + (paid > 0 ? ' hit' : '')}>
+            <th scope="row"><b>{g.label}</b> <small>（{rows.length}点×{g.stake.toLocaleString('ja-JP')}円）</small>
+              {hits.length > 0 && <span className="group-hits">{hits.map((r, k) => <em key={k}>的中 {comboText(r.ticket.type, r.ticket.numbers)}</em>)}</span>}</th>
+            <td><Yen value={g.stake * rows.length}/></td>
+            <td>{hits.length ? hits.map(r => r.rate.toFixed(1)).join('・') + '倍' : '—'}</td>
+            <td>{paid > 0 ? <strong><Yen value={paid}/></strong> : <span className="muted">不的中</span>}</td>
+          </tr>;
+        })}</tbody>
       </table> : <p className="muted">このレースの馬券はありません（賭け金 0円）。</p>}
     </section>
     <section className="card result-money">

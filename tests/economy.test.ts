@@ -1172,3 +1172,85 @@ test('raw Firebase errors become friendly Japanese messages; our own messages pa
  assert.equal(friendlyError(new Error('Unexpected token'), 'だめでした。'), 'だめでした。');
  assert.ok(!/Firebase|auth\//.test(friendlyError(fb('permission-denied'))));
 });
+
+test('v16.29 multi bets: box / formation / ながし counts, dedupe and limits', async () => {
+ const { expandPlan, checkPlan, MAX_POINTS, planLabel, encodePlan, decodePlan, groupTickets } = await import('../lib/multi-bet');
+ const n = (type: number, mode: 'normal' | 'box' | 'nagashi' | 'formation', cols: number[][], extra: object = {}) => expandPlan({ type, mode, cols, ...extra }).length;
+ // ボックス
+ assert.equal(n(6, 'box', [[1, 3, 5, 7, 9]]), 10); // 三連複 5頭 = 5C3
+ assert.equal(n(7, 'box', [[1, 3, 5, 7, 9]]), 60); // 三連単 5頭 = 5P3
+ assert.equal(n(3, 'box', [[1, 2, 3, 4]]), 6);
+ assert.equal(n(5, 'box', [[1, 2, 3, 4]]), 12);
+ assert.equal(n(4, 'box', [[1, 2, 2, 3]]), 3, 'same horse twice is ignored');
+ assert.equal(n(6, 'box', [[1, 2]]), 0, 'too few horses = 0点');
+ assert.equal(n(7, 'box', [[1, 2, 3, 4, 5, 6, 7]]), 210);
+ // フォーメーション：同じ馬2回なし・三連複は並べ替えの重複をまとめる
+ const f6 = expandPlan({ type: 6, mode: 'formation', cols: [[1, 2], [1, 2, 3], [1, 2, 3, 4]] });
+ assert.deepEqual(f6.map(c => c.join('-')), ['1-2-3', '1-2-4', '1-3-4', '2-3-4']);
+ assert.ok(f6.every(c => new Set(c).size === 3));
+ assert.equal(n(7, 'formation', [[1, 2], [1, 2, 3], [1, 2, 3, 4]]), 8, '三連単 formation skips repeats'); // 1→2→{3,4},1→3→{2,4},2→1→{3,4},2→3→{1,4} = 8
+ assert.equal(n(7, 'formation', [[1], [2], [2]]), 0);
+ assert.equal(n(5, 'formation', [[1, 2], [1, 2, 3]]), 4); // 1→2,1→3,2→1,2→3
+ assert.equal(n(3, 'formation', [[1, 2], [1, 2, 3]]), 3); // 1-2,1-3,2-3（2-1 は 1-2 と同じ）
+ // ながし
+ assert.equal(n(3, 'nagashi', [[3], [1, 5, 7]]), 3);
+ assert.equal(n(6, 'nagashi', [[3], [1, 5, 7, 9]]), 6); // 軸1頭：相手4頭から2頭 = 6
+ assert.equal(n(6, 'nagashi', [[3, 5], [1, 7, 9]]), 3); // 軸2頭：相手3頭
+ assert.equal(n(7, 'nagashi', [[3], [1, 5, 7]]), 6); // 1着固定：3P2
+ assert.equal(n(7, 'nagashi', [[3], [1, 5, 7]], { multi: true }), 18); // マルチ：3C2×3! = 18
+ assert.equal(n(7, 'nagashi', [[3, 5], [1, 7, 9]], { multi: true }), 18); // 軸2頭マルチ：3×3! = 18
+ assert.equal(n(5, 'nagashi', [[3], [1, 5]], { multi: true }), 4);
+ assert.deepEqual(expandPlan({ type: 7, mode: 'nagashi', cols: [[3], [1, 5]], pos: [1] }).map(c => c.join('-')), ['1-3-5', '5-3-1'], '2着固定');
+ assert.deepEqual(expandPlan({ type: 7, mode: 'nagashi', cols: [[3, 5], [1]], pos: [0, 2] }), [[3, 1, 5]], '1着・3着固定');
+ assert.equal(n(6, 'nagashi', [[3], [3, 5, 7]]), 1, 'partner equal to the axis is ignored');
+ // 上限・所持金
+ assert.equal(checkPlan({ type: 7, mode: 'box', cols: [[1, 2, 3, 4, 5, 6, 7, 8]] }, 100, 1e9).points, 336);
+ assert.match(checkPlan({ type: 7, mode: 'box', cols: [[1, 2, 3, 4, 5, 6, 7, 8]] }, 100, 1e9).error, new RegExp(MAX_POINTS + '点まで'));
+ assert.equal(checkPlan({ type: 6, mode: 'box', cols: [[1, 3, 5, 7, 9]] }, 300, 3000).error, '');
+ assert.match(checkPlan({ type: 6, mode: 'box', cols: [[1, 3, 5, 7, 9]] }, 300, 2999).error, /足りません/);
+ assert.match(checkPlan({ type: 6, mode: 'box', cols: [[1, 3, 5, 7, 9]] }, 100, 1e9, 495).error, /500点まで/);
+ // 記録と表示
+ const plan = { type: 6, mode: 'box' as const, cols: [[1, 3, 5, 7]] };
+ assert.equal(planLabel(plan), '三連複 ボックス 1-3-5-7');
+ const g = encodePlan(plan, 'abc');
+ assert.deepEqual(decodePlan(6, g), plan);
+ assert.equal(planLabel(decodePlan(7, encodePlan({ type: 7, mode: 'nagashi', cols: [[3], [1, 5]], pos: [1] }, 'x'))!), '三連単 ながし 2着固定 軸3 → 1,5');
+ const tickets = [{ type: 0, numbers: [2], stake: 100 }, ...expandPlan(plan).map(numbers => ({ type: 6, numbers, stake: 200, g }))];
+ const groups = groupTickets(tickets);
+ assert.equal(groups.length, 2);
+ assert.deepEqual(groups[1].indexes, [1, 2, 3, 4]);
+});
+
+test('v16.29 multi bets pay out per point like single tickets and survive saves', async () => {
+ const { expandPlan, encodePlan, groupTickets } = await import('../lib/multi-bet');
+ const { ticketSummary } = await import('../lib/payouts');
+ const { winningCombos, combo, makeOdds } = await import('../lib/game');
+ const game = initialGame();
+ const h = game.horses[0];
+ const key = '1-3-' + debut.title;
+ const registered = { ...game, time: debut.week, points: 1e9, cards: { [key]: { registered: h.id, jockeyId: 'tanabe', entries: [], tickets: [] } } };
+ const fresh = cardFor(registered, debut);
+ const all = fresh.entries.map(e => e.number);
+ const box6 = { type: 6, mode: 'box' as const, cols: [all.slice(0, 5)] };
+ const box7 = { type: 7, mode: 'box' as const, cols: [all] }; // 全頭ボックス＝必ずどれかが当たる
+ const tickets = [
+  ...expandPlan(box6).map(numbers => ({ type: 6, numbers, stake: 100, g: encodePlan(box6, 'p1') })),
+  ...expandPlan(box7).map(numbers => ({ type: 7, numbers, stake: 100, g: encodePlan(box7, 'p2') })),
+ ];
+ const card = { ...fresh, tickets };
+ const { result } = runRace({ ...registered, cards: { [key]: card } }, debut, card, seeded('multi'));
+ const finish = result.order.map(e => e.number);
+ const odds = makeOdds(card.entries, tickets);
+ result.tickets.forEach((t, i) => {
+  const hit = winningCombos(t.type, finish, card.entries.length).some(ns => combo(t.type, ns) === combo(t.type, t.numbers));
+  assert.equal(result.payouts[i], hit ? Math.round(t.stake * odds(t.type, t.numbers, 0, finish)) : 0);
+ });
+ const g7 = groupTickets(result.tickets).find(g => g.plan?.type === 7)!;
+ assert.equal(g7.indexes.filter(i => result.payouts[i] > 0).length, 1, 'exactly one 三連単 hits in a full box');
+ assert.equal(ticketSummary(result).stake, tickets.length * 100);
+ // セーブ→ロードで g が残り、古い券（g なし）もそのまま
+ const saved = migrate(JSON.parse(serialize({ ...registered, history: [result], cards: { [key]: { ...card, tickets: [...tickets, { type: 0, numbers: [1], stake: 100 }] } } })));
+ assert.equal(saved.history[0].tickets[0].g, tickets[0].g);
+ assert.equal(saved.cards[key].tickets.at(-1)!.g, undefined);
+ assert.equal(saved.cards[key].tickets.length, tickets.length + 1);
+});

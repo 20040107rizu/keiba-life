@@ -4,7 +4,7 @@ import { DEFAULT_STABLE_CAP, MAX_STABLE_CAP, YEN_PER_POINT, formatYen } from './
 // セーブ処理：バージョン付きで保存し、古いデータは順番に移行する。
 // 保存先は GameStorage の実装を差し替えるだけで変えられる（将来は Supabase 版を作って setGameStorage）。
 import { OLD_DEEP_POTENTIAL, SPECIAL_PICKUPS, itemOf } from './gacha';
-import { HORSE_AGE_WEEKS, initialGame, makeMarket, premiumMenus, strength, trainingKinds, type TrainingLog, type Card, type Entry, type Game, type Horse, type HorseAppearance, type PedigreeNode, type Pregnancy, type Result } from './game';
+import { HORSE_AGE_WEEKS, initialGame, makeMarket, premiumMenus, strength, trainingKinds, type TrainingLog, type Card, type Entry, type Game, type Horse, type HorseAppearance, type PedigreeNode, type Pregnancy, type Result, type Ticket } from './game';
 import { races } from './races';
 
 export const SAVE_VERSION = 6;
@@ -201,11 +201,18 @@ function sanitizeEntry(raw: unknown, index: number, raceTitle: string): Entry | 
   return entry;
 }
 
+/** 馬券1点。g（買い方の記録）は短い文字列のときだけ残す */
+function sanitizeTicket(t: Record<string, unknown>): Ticket {
+  const ticket: Ticket = { type: num(t.type, 0), numbers: list(t.numbers).map(n => num(n, 1)), stake: num(t.stake, 100) };
+  if (typeof t.g === 'string' && t.g.length <= 240) ticket.g = t.g;
+  return ticket;
+}
+
 function sanitizeResult(raw: unknown): Result | null {
   if (!isObject(raw) || !isObject(raw.race)) return null;
   const race = raw.race as Result['race'];
   const order = list(raw.order).map((e, i) => sanitizeEntry(e, i, race.title)).filter((e): e is Entry => !!e);
-  const tickets = list(raw.tickets).filter(isObject).map(t => ({ type: num(t.type, 0), numbers: list(t.numbers).map(n => num(n, 1)), stake: num(t.stake, 100) }));
+  const tickets = list(raw.tickets).filter(isObject).map(sanitizeTicket);
   return {
     key: str(raw.key, ''),
     race,
@@ -263,7 +270,7 @@ function sanitizeGame(data: Data): Game {
     for (const [key, c] of Object.entries(data.cards)) {
       if (!isObject(c)) continue;
       const title = key.split('-').slice(2).join('-');
-      const tickets = list(c.tickets).filter(isObject).map(t => ({ type: num(t.type, 0), numbers: list(t.numbers).map(n => num(n, 1)), stake: num(t.stake, 100) }));
+      const tickets = list(c.tickets).filter(isObject).map(sanitizeTicket);
       cards[key] = {
         registered: typeof c.registered === 'string' ? c.registered : null,
         ...(typeof c.jockeyId === 'string' ? { jockeyId: c.jockeyId } : {}),

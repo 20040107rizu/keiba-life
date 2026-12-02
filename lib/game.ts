@@ -95,7 +95,8 @@ export type Entry = {
   /** リーグの友だちの馬のとき：持ち主のユーザーIDとニックネーム */
   ownerId?: string; owner?: string;
 };
-export type Ticket = { type: number; numbers: number[]; stake: number };
+/** g：ボックス・ながし・フォーメーションで買ったときの買い方の記録（lib/multi-bet.ts。表示をまとめるだけで払戻には使わない・v16.29〜） */
+export type Ticket = { type: number; numbers: number[]; stake: number; g?: string };
 export type Card = { registered: string | null; jockeyId?: string; registrationFee?: number; entries: Entry[]; tickets: Ticket[] };
 export type Result = {
   key: string; race: Race; order: Entry[]; payouts: number[]; tickets: Ticket[]; prize: number;
