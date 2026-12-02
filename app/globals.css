@@ -1347,4 +1347,7 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .ticket-picks{flex:1 1 auto}
 .plan-col small{white-space:nowrap}
 .ticket-summary .ticket-estimate{flex:0 1 auto;min-width:0;text-align:right;font-size:11px;line-height:1.2}
-.ticket-summary .ticket-estimate{white-space:normal;max-width:6.2em;overflow-wrap:anywhere}
+/* v16.30 ドックの参考倍率を切らさない：馬番の行と並ばないときは折り返し、幅（〜）付きは常に馬番の下の行に右寄せ */
+.ticket-summary{flex-wrap:wrap;row-gap:2px;padding-block:5px}
+.ticket-summary .ticket-estimate{white-space:nowrap;margin-left:auto;max-width:100%}
+.ticket-summary .ticket-estimate.range{flex:1 0 100%;text-align:right;font-size:11.5px;font-weight:750;color:#f5d77a}

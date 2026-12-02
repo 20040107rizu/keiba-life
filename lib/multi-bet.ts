@@ -166,3 +166,6 @@ export function groupTickets<T extends TicketLike>(tickets: T[]): { plan: BetPla
   });
   return groups;
 }
+
+/** 倍率の表示：1000倍以上は小数を省いてカンマ区切り（ドックで数字が切れないように・v16.30） */
+export const oddsText = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('ja-JP') : v.toFixed(1));

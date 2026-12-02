@@ -1254,3 +1254,11 @@ test('v16.29 multi bets pay out per point like single tickets and survive saves'
  assert.equal(saved.cards[key].tickets.at(-1)!.g, undefined);
  assert.equal(saved.cards[key].tickets.length, tickets.length + 1);
 });
+
+test('v16.30 dock odds text stays short: decimals below 1000倍, commas above', async () => {
+ const { oddsText } = await import('../lib/multi-bet');
+ assert.equal(oddsText(41.13), '41.1');
+ assert.equal(oddsText(999.94), '999.9');
+ assert.equal(oddsText(3623.3), '3,623');
+ assert.equal(oddsText(123456.7), '123,457');
+});

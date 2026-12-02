@@ -12,7 +12,7 @@ import { BulkCare } from './bulk-care';
 import { FeedShop } from './feed-shop';
 import { ResultMoney } from './result-money';
 import { BetPlanner, PlanPicks, PurchasedTickets } from './bet-modes';
-import { checkPlan, expandPlan, encodePlan, maxAxes, modeLabel, modesFor, type BetMode, type BetPlan } from '../lib/multi-bet';
+import { checkPlan, expandPlan, encodePlan, maxAxes, modeLabel, modesFor, oddsText, type BetMode, type BetPlan } from '../lib/multi-bet';
 import { jockeys, jockeyLock, jockeyName, jockeyOf } from '../lib/jockeys';
 import { EntryInfo, HorseRaceHistory, PrizeList, RunnerButton, RunnerSheet, Sheet, nameProblem } from './stable-updates';
 import { registrationPreview } from '../lib/registration-preview';
@@ -955,7 +955,7 @@ export default function Page(){
    {showTicketDock&&targetRace?<section id="ticket-order" className="ticket-dock" aria-label="馬券の購入内容">
     <div className="ticket-summary"><strong>{types[ticketType]}{mode!=='normal'&&<small className="ticket-mode">{modeLabel[mode]}{betPlan.multi?' マルチ':''}</small>}</strong><span className="ticket-picks">
      <PlanPicks type={ticketType} mode={mode} cols={cols} selected={selected}/>
-    </span>{estimate>0&&<span className="ticket-estimate">参考 {estimate.toFixed(1)}{estimateMax>estimate+0.05?'〜'+estimateMax.toFixed(1):''}倍</span>}</div>
+    </span>{estimate>0&&<span className={'ticket-estimate'+(estimateMax>estimate+0.05?' range':'')}>参考 {oddsText(estimate)}{estimateMax>estimate+0.05?'〜'+oddsText(estimateMax):''}倍</span>}</div>
     {canSell?<>{presale&&<p className="presale-note"><b>前売り</b>第{targetRace.week}週の発走時に精算します。払戻は確定オッズで計算します（今の倍率は参考）。</p>}<label className="stake-label">{mode==='normal'?'購入金額':'1点あたり'} <span><input inputMode="numeric" value={stakeText?amount(stake):''} onChange={e=>{
      const value=e.target.value.normalize('NFKC').replaceAll(',','');if(/^\d{0,16}$/.test(value))setStakeText(value);
     }}/><span>円</span></span></label>
