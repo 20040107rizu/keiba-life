@@ -8,7 +8,7 @@ import { formatYen, LOAN_REPAY_RATE } from './economy';
 import { isFoal, makeHorse, prizeFor, strength, type Entry, type Game, type Horse, type Result, type Silks } from './game';
 import { apprentice, automaticJockey, jockeyOf } from './jockeys';
 import { frameOf, makeOdds } from './odds';
-import { simulateRace } from './race-engine';
+import { goingFrom, goingNames, simulateRace, type Going, type RaceModel } from './race-engine';
 import type { Race } from './races';
 import { seeded, shuffle } from './random';
 import { cpuNames } from './roster';
@@ -47,6 +47,8 @@ export function cupRace(raceAt: number): Race & { model: string } {
 }
 /** 「東京 芝2400m」 */
 export const cupCourseLabel = (raceAt: number) => { const r = cupRace(raceAt); return r.venue + ' ' + r.surface + r.distance + 'm'; };
+/** model 2 の回の馬場の表示（古い回は空） */
+export const cupGoingLabel = (raceAt: number) => (cupModel(raceAt) === 2 ? '馬場 ' + goingNames[cupGoing(raceAt)] : '');
 /** フルゲート（frameOf が16頭まで） */
 export const CUP_GATE = 16;
 /** 2026-11-30 の回まで：登録が少ないときは、ほかの厩舎の馬（CPU）でこの頭数まで埋めていた（過去の回の中継を作り直すためだけに残す） */
@@ -59,6 +61,14 @@ export const CUP_MIN_FIELD = 12;
  */
 export const CUP_ENTRANTS_ONLY_FROM = 1_796_569_200_000;
 export const cupFillsCpu = (raceAt: number) => raceAt < CUP_ENTRANTS_ONLY_FROM;
+/**
+ * 2026-12-14 の回からは新しいレース計算（model 2：適性・馬場・調子をしっかり反映）で走る。結果の文書は v=3。
+ * それより前の回は誰の端末でも古い計算（model 1）で再計算する（中継・着順が変わらないように）。
+ */
+export const CUP_MODEL2_FROM = 1_797_174_000_000;
+export const cupModel = (raceAt: number): RaceModel => (raceAt >= CUP_MODEL2_FROM ? 2 : 1);
+/** その回の馬場状態（model 2 の回だけ。古い回は良） */
+export const cupGoing = (raceAt: number): Going => (cupModel(raceAt) === 2 ? goingFrom(seeded('owners-cup-going:' + raceAt)) : 0);
 /** 埋める馬の強さ（G2級。友だちのよく育った馬なら勝てる） */
 const CPU_BASE = 430 + 6 * 58;
 
@@ -144,7 +154,7 @@ export function cupField(raceAt: number, entries: CupEntry[], me?: string): Entr
     if (known) used.add(e.jockeyId);
     const horse = { ...e.horse, id: cupId(e.userId, e.horse.id) };
     const number = gates[i];
-    return { number, frame: frameOf(number, size), horse, strength: strength(horse, race), owned: !!me && e.userId === me, ownerId: e.userId, owner: e.nickname, jockeyId: known ? e.jockeyId : apprentice.id };
+    return { number, frame: frameOf(number, size), horse, strength: strength(horse, race, { model: cupModel(raceAt), going: cupGoing(raceAt) }), owned: !!me && e.userId === me, ownerId: e.userId, owner: e.nickname, jockeyId: known ? e.jockeyId : apprentice.id };
   });
   for (let i = picked.length; i < size; i++) {
     const number = gates[i];
@@ -156,12 +166,12 @@ export function cupField(raceAt: number, entries: CupEntry[], me?: string): Entr
     cpu.form = 1 + Math.floor(random() * 4);
     cpu.fatigue = Math.floor(random() * 30);
     cpu.level = 8;
-    runners.push({ number, frame: frameOf(number, size), horse: cpu, strength: strength(cpu, race), owned: false, jockeyId: automaticJockey(number) });
+    runners.push({ number, frame: frameOf(number, size), horse: cpu, strength: strength(cpu, race, { model: cupModel(raceAt), going: cupGoing(raceAt) }), owned: false, jockeyId: automaticJockey(number) });
   }
   return runners.sort((a, b) => a.number - b.number);
 }
 
-const simulate = (raceAt: number, field: Entry[]) => simulateRace(cupRace(raceAt), field, seeded('owners-cup-race:' + raceAt));
+const simulate = (raceAt: number, field: Entry[]) => simulateRace(cupRace(raceAt), field, seeded('owners-cup-race:' + raceAt), { model: cupModel(raceAt), going: cupGoing(raceAt) });
 
 /** 結果を計算する（登録が1頭もなければ null＝その週は開催なし） */
 export function computeCup(raceAt: number, entries: CupEntry[]): CupResult | null {
@@ -183,6 +193,8 @@ export function parseCupResult(raw: Record<string, unknown>): CupResult | null {
     if (!Array.isArray(v.runners) || !v.runners.length) return null;
     // 12/7 の回からは CPU 馬の入った結果は無効（古い版の端末が計算したもの）
     if (!cupFillsCpu(raw.raceAt) && v.runners.some(r => !r || typeof r.userId !== 'string')) return null;
+    // 12/14 の回からは新しい計算（v=3）の結果だけ有効（古い版の端末が古い計算で書いたものは無視）
+    if (cupModel(raw.raceAt) === 2 && raw.v !== 3) return null;
     const runners: CupRunner[] = v.runners.filter(r => r && typeof r.number === 'number' && typeof r.name === 'string').map(r => ({
       number: r.number, horseId: String(r.horseId ?? ''), name: r.name, jockeyId: String(r.jockeyId ?? apprentice.id),
       ...(typeof r.userId === 'string' ? { userId: r.userId, nickname: String(r.nickname ?? 'ななし') } : {}),
@@ -200,7 +212,7 @@ export function parseCupResult(raw: Record<string, unknown>): CupResult | null {
 /** Firestore に書く形 */
 export const cupResultDoc = (r: CupResult) => ({
   raceAt: r.raceAt, uids: r.uids, order: JSON.stringify({ runners: r.runners, times: r.times, margins: r.margins, pace: r.pace, size: r.size }),
-  ...(cupFillsCpu(r.raceAt) ? {} : { v: 2, size: r.size }),
+  ...(cupFillsCpu(r.raceAt) ? {} : { v: cupModel(r.raceAt) === 2 ? 3 : 2, size: r.size }),
 });
 
 /**
@@ -213,12 +225,14 @@ export function cupReplay(result: CupResult, entries: CupEntry[], me?: string): 
   const sim = simulate(result.raceAt, field);
   if (sim.finish.join() !== result.runners.map(r => r.number).join()) return null;
   const order = sim.finish.map(n => field.find(e => e.number === n)!);
-  const odds = makeOdds(field, []);
+  const model = cupModel(result.raceAt);
+  const odds = makeOdds(field, [], model === 2 ? { race: cupRace(result.raceAt), going: cupGoing(result.raceAt), model: 2 } : undefined);
   const mine = order.findIndex(e => e.owned);
   return {
     key: 'cup:' + result.raceAt, race: cupRace(result.raceAt), order, payouts: [], tickets: [], prize: mine >= 0 ? prizeFor(CUP_RACE, mine) : 0,
     times: sim.times, finishTimes: sim.finishTimes, margins: sim.margins, timeline: sim.timeline, pace: sim.pace, notes: sim.notes,
     winOdds: field.map(e => odds(0, [e.number])),
+    ...(model === 2 ? { model: 2 as const, going: cupGoing(result.raceAt) } : {}),
   };
 }
 

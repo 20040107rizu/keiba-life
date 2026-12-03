@@ -373,7 +373,7 @@ test('gacha shop: pickup rotates with real stats, breeders join breeding, items 
 });
 
 test('tickets on a race with your own horse, including tickets on that horse, pay out with the tote odds', async () => {
- const { makeOdds, winningCombos, combo } = await import('../lib/game');
+ const { makeOdds, winningCombos, combo, oddsContext } = await import('../lib/game');
  const base = initialGame();
  const h = base.horses[0];
  const key = '1-3-' + debut.title;
@@ -393,7 +393,7 @@ test('tickets on a race with your own horse, including tickets on that horse, pa
   const bettor = { ...registered, points: registered.points - 3400, cards: { [key]: card } };
   const { game, result } = runRace(bettor, debut, card, seeded('own-' + s));
   const finish = [...result.order].map(e => e.number);
-  const odds = makeOdds(card.entries, tickets);
+  const odds = makeOdds(card.entries, tickets, oddsContext(registered.time, debut));
   tickets.forEach((t, i) => {
    const hit = winningCombos(t.type, finish, card.entries.length).some(ns => combo(t.type, ns) === combo(t.type, t.numbers));
    assert.equal(result.payouts[i], hit ? Math.round(t.stake * odds(t.type, t.numbers, 0, finish)) : 0);
@@ -1224,7 +1224,7 @@ test('v16.29 multi bets: box / formation / ながし counts, dedupe and limits',
 test('v16.29 multi bets pay out per point like single tickets and survive saves', async () => {
  const { expandPlan, encodePlan, groupTickets } = await import('../lib/multi-bet');
  const { ticketSummary } = await import('../lib/payouts');
- const { winningCombos, combo, makeOdds } = await import('../lib/game');
+ const { winningCombos, combo, makeOdds, oddsContext } = await import('../lib/game');
  const game = initialGame();
  const h = game.horses[0];
  const key = '1-3-' + debut.title;
@@ -1240,7 +1240,7 @@ test('v16.29 multi bets pay out per point like single tickets and survive saves'
  const card = { ...fresh, tickets };
  const { result } = runRace({ ...registered, cards: { [key]: card } }, debut, card, seeded('multi'));
  const finish = result.order.map(e => e.number);
- const odds = makeOdds(card.entries, tickets);
+ const odds = makeOdds(card.entries, tickets, oddsContext(registered.time, debut));
  result.tickets.forEach((t, i) => {
   const hit = winningCombos(t.type, finish, card.entries.length).some(ns => combo(t.type, ns) === combo(t.type, t.numbers));
   assert.equal(result.payouts[i], hit ? Math.round(t.stake * odds(t.type, t.numbers, 0, finish)) : 0);
@@ -1261,4 +1261,107 @@ test('v16.30 dock odds text stays short: decimals below 1000倍, commas above', 
  assert.equal(oddsText(999.94), '999.9');
  assert.equal(oddsText(3623.3), '3,623');
  assert.equal(oddsText(123456.7), '123,457');
+});
+
+test('v16.31 model 1 (old owners cup weeks) replays exactly as v16.30 did', async () => {
+ const { field, simulateRace } = await import('../lib/game');
+ const base = initialGame();
+ // v16.30 のコードで同じ馬・同じ乱数で計算した着順とタイム（そのまま変わらないこと）
+ const golden: Record<string, [string, string]> = {
+  '日本ダービー': ['7,2,8,1,5,4,3,6', '140.9,141,141.9,142.6,143.4,143.9,144.7,146.2'],
+  'チャンピオンズカップ': ['7,1,2,3,6,8,5,4', '105.3,108,108.2,108.5,109.5,109.6,110.9,113.3'],
+  'メイクデビュー東京': ['1,5,6,3,2,4,8,7', '95,95.9,96.9,97.9,98.2,98.4,99.2,99.8'],
+ };
+ for (const [t, [finish, times]] of Object.entries(golden)) {
+  const race = races.find(r => r.title === t)!;
+  const h = { ...base.horses[0], level: race.level, age: race.age ?? 4, wins: 1 };
+  const game = { ...base, time: race.week + 52, horses: [h] };
+  const sim = simulateRace(race, field(game, race, h.id), seeded('golden:' + t), { model: 1 });
+  assert.equal(sim.finish.join(','), finish, t);
+  assert.equal(sim.times.join(','), times, t);
+ }
+});
+
+test('v16.31 aptitude, track and condition drive both the result and the odds; 1.0倍 only when overwhelming', async () => {
+ const { field, simulateRace, makeOdds, winProbabilities, oddsContext } = await import('../lib/game');
+ const { mudMark } = await import('../lib/race-engine');
+ const base = initialGame();
+ const derby = races.find(r => r.title === '日本ダービー')!;
+ const maxed = { ...base.horses[0], id: 'mx', values: [1180, 1150, 1160, 1150, 1140, 1130], level: 8, age: 4, wins: 3, form: 2, fatigue: 0 };
+ const run = (apt: number[], extra: object, going: 0 | 1 | 2 | 3 = 0, n = 120) => {
+  const h = { ...maxed, apt, ...extra };
+  let wins = 0, oddsSum = 0, ones = 0, prob = 0;
+  for (let i = 0; i < n; i++) {
+   const game = { ...base, time: derby.week + 52 * (1 + i), horses: [h] };
+   const entries = field(game, derby, h.id);
+   const own = entries.findIndex(e => e.owned);
+   const o = makeOdds(entries, [], { race: derby, going, model: 2 })(0, [entries[own].number]);
+   oddsSum += o; if (o <= 1) ones++;
+   prob += winProbabilities(derby, entries, going)[own];
+   if (simulateRace(derby, entries, seeded('apt' + i), { model: 2, going }).finish[0] === entries[own].number) wins++;
+  }
+  return { win: wins / n, odds: oddsSum / n, ones: ones / n, prob: prob / n };
+ };
+ const good = run([3, 3, 7, 3, 7, 3], {});
+ const badDist = run([3, 3, 2, 3, 7, 3], {});
+ const tired = run([3, 3, 7, 3, 7, 3], { form: 0, fatigue: 60 });
+ // 適性が合えば本命（1.0倍ではない）、合わなければ普通に負ける
+ assert.ok(good.win > 0.4 && good.win < 0.8, 'S/S maxed horse wins often but not always: ' + good.win);
+ assert.ok(good.odds >= 1.2, 'S/S favourite is not 1.0: ' + good.odds);
+ assert.ok(good.ones < 0.1);
+ assert.ok(badDist.win < 0.35 && badDist.odds > 3, 'distance E is beatable and priced so: ' + JSON.stringify(badDist));
+ assert.ok(tired.win < good.win - 0.2 && tired.odds > good.odds * 2, 'bad form + fatigue hurts');
+ // 予想勝率（オッズの元）と実際の勝率が近い
+ for (const r of [good, badDist, tired]) assert.ok(Math.abs(r.prob - r.win) < 0.13, JSON.stringify(r));
+ // 道悪：スピード型（道悪×）は不良で弱くなる
+ const speedy = { values: [1200, 1100, 1000, 1180, 1050, 1100] };
+ assert.equal(mudMark({ ...maxed, ...speedy }), '×');
+ const dry = run([3, 3, 7, 3, 7, 3], speedy, 0, 1);
+ const wet = run([3, 3, 7, 3, 7, 3], speedy, 3, 1);
+ assert.ok(wet.prob < dry.prob - 0.05, 'heavy track lowers a speed horse: ' + dry.prob + ' → ' + wet.prob);
+ // 馬場状態は週・競馬場ごとに決まり、オッズの前提にも入る
+ const ctx = oddsContext(derby.week + 52, derby);
+ assert.equal(ctx.model, 2);
+ assert.ok([0, 1, 2, 3].includes(ctx.going!));
+});
+
+test('v16.31 results remember the model and track; old results keep their old odds', async () => {
+ const { runRace, cardFor, makeOdds } = await import('../lib/game');
+ const { officialPayouts } = await import('../lib/payouts');
+ const game = initialGame();
+ const h = game.horses[0];
+ const key = '1-3-' + debut.title;
+ const registered = { ...game, time: debut.week, points: 1e9, cards: { [key]: { registered: h.id, jockeyId: 'tanabe', entries: [], tickets: [] } } };
+ const card = { ...cardFor(registered, debut), tickets: [{ type: 0, numbers: [1], stake: 100 }] };
+ const { result, game: after } = runRace(registered, debut, card, seeded('m2'));
+ assert.equal(result.model, 2);
+ assert.ok([0, 1, 2, 3].includes(result.going!));
+ const saved = migrate(JSON.parse(serialize(after)));
+ assert.equal(saved.history[0].model, 2);
+ assert.equal(saved.history[0].going, result.going);
+ // 確定単勝オッズ＝払戻表の単勝
+ assert.equal(officialPayouts(saved.history[0])[0].combos[0].odds, result.winOdds[result.order[0].number - 1]);
+ // model のない古い結果は、v16.30 までのオッズ計算のまま
+ const old = { ...result, model: undefined, going: undefined };
+ const field = [...old.order].sort((a, b) => a.number - b.number);
+ assert.equal(officialPayouts(old)[0].combos[0].odds, makeOdds(field, old.tickets)(0, [old.order[0].number], 0, old.order.map(e => e.number)));
+});
+
+test('v16.31 owners cup: weeks from 12/14 use model 2 and v3 results; earlier weeks stay model 1', async () => {
+ const { cupModel, cupGoing, CUP_MODEL2_FROM, computeCup, cupResultDoc, parseCupResult } = await import('../lib/cup');
+ const WEEK = 604800000;
+ assert.equal(cupModel(CUP_MODEL2_FROM - WEEK), 1);
+ assert.equal(cupModel(CUP_MODEL2_FROM), 2);
+ assert.equal(cupGoing(CUP_MODEL2_FROM - WEEK), 0);
+ assert.equal(cupGoing(CUP_MODEL2_FROM), cupGoing(CUP_MODEL2_FROM), 'same for everyone');
+ const horse = { ...initialGame().horses[0] };
+ const entries = [{ userId: 'u1', nickname: 'a', horse, jockeyId: 'apprentice', updatedAt: 0 }, { userId: 'u2', nickname: 'b', horse: { ...horse, id: 'h2', name: 'ベツノウマ' }, jockeyId: 'apprentice', updatedAt: 0 }];
+ const r2 = computeCup(CUP_MODEL2_FROM, entries)!;
+ const doc2 = cupResultDoc(r2);
+ assert.equal(doc2.v, 3);
+ assert.ok(parseCupResult(doc2 as unknown as Record<string, unknown>));
+ assert.equal(parseCupResult({ ...doc2, v: 2 } as unknown as Record<string, unknown>), null, 'old-engine result for a new week is ignored');
+ assert.deepEqual(computeCup(CUP_MODEL2_FROM, entries)!.runners.map(r => r.number), r2.runners.map(r => r.number), 'deterministic');
+ const r1 = computeCup(CUP_MODEL2_FROM - WEEK, entries)!;
+ assert.equal(cupResultDoc(r1).v, 2);
 });

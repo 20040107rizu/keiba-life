@@ -227,6 +227,7 @@ function sanitizeResult(raw: unknown): Result | null {
     pace: num(raw.pace, 0),
     notes: list(raw.notes).map(n => str(n, '')),
     winOdds: list(raw.winOdds).map(o => num(o, 0)),
+    ...(raw.model === 2 ? { model: 2 as const, going: Math.min(3, Math.max(0, Math.round(num(raw.going, 0)))) as 0 | 1 | 2 | 3 } : {}),
   };
 }
 

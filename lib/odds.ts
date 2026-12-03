@@ -2,6 +2,8 @@ import { YEN_PER_POINT } from './economy';
 // lib/odds.ts
 // 馬券・オッズ：パリミュチュエル方式（CPUの仮想票 ＋ プレイヤーの票 − 控除率）
 import type { Entry, Ticket } from './game';
+import type { Race } from './races';
+import { winProbabilities, type Going, type RaceModel } from './race-engine';
 import { gaussian, seeded } from './random';
 
 export const types = ['単勝', '複勝', '枠連', '馬連', 'ワイド', '馬単', '三連複', '三連単'];
@@ -41,8 +43,24 @@ export function winningCombos(type: number, finish: number[], size: number): num
   }
 }
 
+/**
+ * オッズの前提（v16.31〜）。model 2 のときは、レース計算と同じ実効の能力（適性・馬場・調子・騎手）から出した勝率で票が集まる。
+ * 渡さない・model 1 のときは v16.30 までの計算（過去の結果の払戻表示を変えないため）。
+ */
+export type OddsContext = { race: Race; going?: Going; model?: RaceModel };
+/** model 2：ファンの予想のブレ（勝率の対数に足す標準偏差） */
+const PUBLIC_NOISE = 0.06;
+/** model 2：本命・大穴バイアス（1 に近いほど勝率どおりに売れる） */
+const VOTE_SHARPNESS_2 = 0.88;
+
 /** CPUが考える各馬の勝率（能力・調子・実績＋予想のブレ） */
-export function publicWinProbabilities(entries: Entry[]): number[] {
+export function publicWinProbabilities(entries: Entry[], ctx?: OddsContext): number[] {
+  if (ctx && (ctx.model ?? 2) === 2) {
+    const random = seeded('votes2:' + ctx.race.title + ':' + entries.map(e => e.horse.id + '@' + e.number).join('|'));
+    const p = winProbabilities(ctx.race, entries, ctx.going ?? 0).map(q => Math.max(1e-6, q) * Math.exp(gaussian(random) * PUBLIC_NOISE));
+    const total = p.reduce((a, b) => a + b, 0);
+    return p.map(q => q / total);
+  }
   const random = seeded('votes:' + entries.map(e => e.horse.id + '@' + e.number).join('|'));
   const scores = entries.map(e => e.strength + gaussian(random) * 14 + Math.min(e.horse.wins, 6) * 3 - (e.horse.recovery ? 8 : 0));
   const max = Math.max(...scores);
@@ -51,8 +69,9 @@ export function publicWinProbabilities(entries: Entry[]): number[] {
   return weights.map(w => w / total);
 }
 
-function cpuPools(entries: Entry[]): Map<string, number>[] {
-  const p = publicWinProbabilities(entries);
+function cpuPools(entries: Entry[], ctx?: OddsContext): Map<string, number>[] {
+  const p = publicWinProbabilities(entries, ctx);
+  const sharp = ctx && (ctx.model ?? 2) === 2 ? VOTE_SHARPNESS_2 : VOTE_SHARPNESS;
   const size = entries.length;
   const probabilities = types.map(() => new Map<string, number>());
   // 上位3頭（少頭数なら頭数分）の着順の全パターンを、ハービル式で確率計算
@@ -78,7 +97,7 @@ function cpuPools(entries: Entry[]): Map<string, number>[] {
   visit([], 1, 0);
   return probabilities.map((map, type) => {
     const list = Array.from(map);
-    const weights = list.map(([, q]) => Math.max(q, 1e-7) ** VOTE_SHARPNESS);
+    const weights = list.map(([, q]) => Math.max(q, 1e-7) ** sharp);
     const total = weights.reduce((a, b) => a + b, 0);
     return new Map(list.map(([key], i) => [key, Math.max(100, Math.round((CPU_POOL[type] * weights[i]) / total / 100) * 100) * YEN_PER_POINT]));
   });
@@ -93,8 +112,8 @@ export type OddsFunction = (type: number, numbers: number[], extra?: number, fin
  * - bound: 確定前の複勝・ワイドは幅があるので下限(min)か上限(max)か
  * 組み合わせが存在しなければ 0 を返す。
  */
-export function makeOdds(entries: Entry[], tickets: Ticket[]): OddsFunction {
-  const pools = cpuPools(entries);
+export function makeOdds(entries: Entry[], tickets: Ticket[], ctx?: OddsContext): OddsFunction {
+  const pools = cpuPools(entries, ctx);
   for (const ticket of tickets) {
     const map = pools[ticket.type];
     if (!map) continue;

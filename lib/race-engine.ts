@@ -25,6 +25,51 @@ const PACE_EFFECT = [1, 0.5, -0.5, -1];
 const SECONDS_PER_LENGTH = 0.18;
 /** その日の出来のブレ（速度の標準偏差） */
 const DAY_NOISE = 0.011;
+/** model 2 のその日の出来のブレ（少し大きめ：絶対はない） */
+const DAY_NOISE_2 = 0.012;
+
+// ───────── レースの計算モデル（v16.31〜） ─────────
+// model 1：v16.30 まで（能力がほぼそのまま速さになり、カンストした馬は適性・調子が悪くても勝ってしまう）。過去のオーナーズカップの再計算用に残す。
+// model 2：能力（1000を超える分は半分しか効かない）× 距離適性 × 芝ダ適性 × 馬場への向き × 調子・疲労 ＝「実効の能力」でレースを走る。
+//          オッズの元になる勝率も、同じ実効の能力から計算する（winProbabilities）。
+export type RaceModel = 1 | 2;
+export const CURRENT_MODEL: RaceModel = 2;
+/** 馬場状態 良・稍重・重・不良 */
+export const goingNames = ['良', '稍重', '重', '不良'];
+export type Going = 0 | 1 | 2 | 3;
+export type RaceOptions = { model?: RaceModel; going?: Going };
+/** model 2：適性 G〜S ごとの能力の倍率（距離・芝ダそれぞれに掛かる） */
+export const APT_ABILITY = [0.8, 0.84, 0.875, 0.91, 0.94, 0.965, 0.985, 1];
+/** model 2：調子 絶不調〜絶好調 ごとの能力の倍率 */
+export const FORM_ABILITY = [0.93, 0.965, 1, 1.025, 1.045];
+/** 馬場の重さ（良=0〜不良=1） */
+const GOING_WEIGHT = [0, 0.35, 0.7, 1];
+/** 1000 を超える能力は半分だけ効く（カンストした馬どうし・強いCPU相手でも適性や調子で差がつくように） */
+const soft = (v: number) => (v <= 1000 ? v : 1000 + (v - 1000) * 0.5);
+/** 道悪の向き：パワー・スタミナ・根性があるほど得意、スピード型ほど苦手。おおむね -0.3〜+0.3 */
+export const mudScore = (h: Horse) => (0.6 * h.values[2] + 0.2 * h.values[1] + 0.2 * h.values[4] - h.values[0]) / 1000;
+/** 道悪の向きの表示（◎得意 ○ △ ×苦手） */
+export const mudMark = (h: Horse) => { const m = mudScore(h); return m >= 0.05 ? '◎' : m >= -0.05 ? '○' : m >= -0.15 ? '△' : '×'; };
+export function goingFactor(h: Horse, going: Going = 0) {
+  return 1 + GOING_WEIGHT[going] * (0.22 * mudScore(h) - 0.012);
+}
+/** model 2：調子・疲労・ケガ明け */
+export function conditionFactor2(h: Horse) {
+  return (FORM_ABILITY[h.form] ?? 1) * (1 - Math.max(0, h.fatigue - 20) * 0.0012) * (h.recovery ? 0.96 : 1);
+}
+export function aptitudeFactor2(h: Horse, race: Race) {
+  return (APT_ABILITY[h.apt[distanceBand(race.distance)]] ?? 0.8) * (APT_ABILITY[h.apt[race.surface === '芝' ? 4 : 5]] ?? 0.8);
+}
+/** 馬場状態を決める（同じ鍵なら誰の端末でも同じ）。良 58%・稍重 24%・重 12%・不良 6% */
+export function goingFrom(random: Random): Going {
+  const x = random();
+  return x < 0.58 ? 0 : x < 0.82 ? 1 : x < 0.94 ? 2 : 3;
+}
+/** model 2 の実効の能力（stats の順、1000 で割った値） */
+function scaled2(h: Horse, race: Race, going: Going) {
+  const k = conditionFactor2(h) * aptitudeFactor2(h, race) * goingFactor(h, going);
+  return h.values.map(v => (soft(v) * k) / 1000);
+}
 
 export type RaceSnapshot = { t: number; d: number[] };
 export type RaceSimulation = {
@@ -62,7 +107,47 @@ const scaled = (h: Horse) => {
 };
 
 /** 出走時点の総合力の目安（CPUの予想・オッズに使用）。おおむね 400〜1100 */
-export function strength(h: Horse, race: Race): number {
+export function strength(h: Horse, race: Race, opts: RaceOptions = {}): number {
+  if ((opts.model ?? CURRENT_MODEL) === 2) return rating(h, race, opts.going ?? 0);
+  return strengthV1(h, race);
+}
+/** model 2 の総合力（出馬表の印・オッズに使用。おおむね 400〜1150）。騎手は含まない */
+export function rating(h: Horse, race: Race, going: Going = 0): number {
+  const s = scaled2(h, race, going);
+  const hp = (300 + s[1] * 1000) / (300 + staminaNeed(race.distance));
+  return Math.round(abilityOf(s, race) * 1000 + (s[3] - 0.8) * 140 + (s[4] - 0.8) * 30 + (s[5] - 0.8) * 40 + Math.min(0, hp - 1) * 700 + clamp(hp - 1, 0, 0.15) * 120);
+}
+/** 騎手の分（総合力に足す点。トップ騎手で +10 前後） */
+export const jockeyRating = (jockeyId?: string) => { const j = jockeyOf(jockeyId); return j.start * 1.2 + j.position * 1.5 + j.spurt * 1.8; };
+/** model 2 の勝率のばらつき（総合力の点での標準偏差。シミュレーションの勝率に合わせて決めた値：sim/calibrate.ts） */
+export const WIN_SIGMA = 120;
+const Phi = (x: number) => {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989423 * Math.exp((-x * x) / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0 ? 1 - p : p;
+};
+/**
+ * 実効の総合力（＋騎手）から各馬の勝率。各馬の当日の出来が正規分布でぶれるとして「いちばん速い確率」を数値積分する
+ * （サーストン型。レース計算を何千回も回した勝率とほぼ一致する）。
+ */
+export function winProbabilities(race: Race, entries: Entry[], going: Going = 0): number[] {
+  const mu = entries.map(e => rating(e.horse, race, going) + jockeyRating(e.jockeyId));
+  if (!mu.length) return [];
+  const K = 48, out = mu.map(() => 0);
+  for (let k = 0; k < K; k++) {
+    const z = -5 + (10 * (k + 0.5)) / K;
+    const w = Math.exp((-z * z) / 2);
+    mu.forEach((m, i) => {
+      let prod = w;
+      for (let j = 0; j < mu.length; j++) if (j !== i) prod *= Phi((m - mu[j]) / WIN_SIGMA + z);
+      out[i] += prod;
+    });
+  }
+  const total = out.reduce((a, b) => a + b, 0) || 1;
+  return out.map(x => x / total);
+}
+function strengthV1(h: Horse, race: Race): number {
   const s = scaled(h);
   const hp = (300 + s[1] * 1000) / (300 + staminaNeed(race.distance));
   const value =
@@ -121,11 +206,14 @@ export function formatTime(seconds: number): string {
   return m + ':' + rest;
 }
 
-export function simulateRace(race: Race, entries: Entry[], random: Random = Math.random): RaceSimulation {
+export function simulateRace(race: Race, entries: Entry[], random: Random = Math.random, opts: RaceOptions = {}): RaceSimulation {
+  const model = opts.model ?? CURRENT_MODEL;
+  const going = opts.going ?? 0;
   const D = race.distance;
   const venue = venueOf(race);
   const straight = venue.straight;
-  const v0 = baseSpeed(race);
+  // 馬場が重いほど全体の時計がかかる（model 2）
+  const v0 = baseSpeed(race) * (model === 2 ? 1 - GOING_WEIGHT[going] * 0.025 : 1);
   const n = entries.length;
   const notes: string[] = [];
   const baseSpurt = clamp(straight + 100, 300, D * 0.45);
@@ -139,9 +227,11 @@ export function simulateRace(race: Race, entries: Entry[], random: Random = Math
   const runners: Runner[] = entries.map(e => {
     const h = e.horse;
     const jockey = jockeyOf(e.jockeyId);
-    const s = scaled(h);
+    const s = model === 2 ? scaled2(h, race, going) : scaled(h);
     const style = clamp(h.style, 0, 3);
-    const vMax = v0 * (1 + 0.1 * (abilityOf(s, race) - 0.9)) * aptitudeFactor(h, race) * (1 + gaussian(random) * DAY_NOISE);
+    const vMax = model === 2
+      ? v0 * (1 + 0.1 * (abilityOf(s, race) - 0.9)) * (1 + gaussian(random) * DAY_NOISE_2)
+      : v0 * (1 + 0.1 * (abilityOf(s, race) - 0.9)) * aptitudeFactor(h, race) * (1 + gaussian(random) * DAY_NOISE);
     // 枠順：外枠ほどコーナーで外を回る距離ロス（前に行く馬ほど影響大）。差し・追込は直線で外に持ち出すロス
     const gateFrac = n > 1 ? (e.number - 1) / (n - 1) : 0;
     const extra = gateFrac * (D <= 1400 ? 6 : 4) * (style <= 1 ? 1 : 0.5) + (style >= 2 ? 1.5 : 0);

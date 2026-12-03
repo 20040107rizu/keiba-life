@@ -3,7 +3,7 @@ import { friendlyError } from '../lib/errors';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, Bandage, ArrowRight, BarChart3, Bell, ChevronRight, CircleHelp, Dna, Flag, GitBranch, House, MapPin, Pencil, Coins, Gavel, Menu, Plus, Medal, Shirt, SkipForward, Sparkles, Ticket as TicketIcon, Trophy, Users, Warehouse, Zap, Settings } from 'lucide-react';
-import { weeksToNextAge, STAT_GAUGE, classCondition, prizeFor, HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
+import { weeksToNextAge, STAT_GAUGE, classCondition, prizeFor, HORSE_AGE_WEEKS, premiumMenus, setPremium, ticketItem, type TrainingLog, initialGame, oddsContext, goingFor, horseName, registrationFee, registrationFeeLabel, canTakeLoan, takeLoan, activeCount, advance, aptitudes, formatTime, isFoal, available, cardFor, defaultPlan, drawHorses, eligible, forms, makeOdds, popularity, marketPrices, menus, nextRace, ordered, picks, raceKey, rarity, runRace, stats, styles, types, week, year, type Card, type Entry, type Game, type Horse, type Result, type Silks } from '../lib/game';
 import { breederGachaPrice, expandedCap, expansionPrice, formatYen, gachaPrice, itemGachaPrice, MAX_STABLE_CAP } from '../lib/economy';
 import { ITEMS, ROYAL_PER_SEASON, royalUsed, buyFeed, drawBreeders, drawItems, drawPickup, feedBlock, pickupFor, feedHorse, receiveItems, type ItemDef } from '../lib/gacha';
 import { saleQuote, sellHorse, sellHorses } from '../lib/horse-sale';
@@ -33,7 +33,7 @@ import { Coach, type Tip } from './coach';
 import { readDevice, writeDevice, useInbox, type Alert } from './inbox';
 import { BreedPanel, LeagueView, PedigreeView, RankingView } from './screens';
 import { TrainingReport, TrainingScene, premiumInfo } from './training-scene';
-import { BetTabs, GachaShop, LoadingScreen, RaceBand, RaceTable, SideTile, Silhouette, type GachaKind } from './chrome';
+import { BetTabs, GoingBadge, GachaShop, LoadingScreen, RaceBand, RaceTable, SideTile, Silhouette, type GachaKind } from './chrome';
 import { PaddockHero } from './paddock';
 import { CupBanner, OwnersCup } from './owners-cup';
 import { CUP_TITLE, cupDate, cupEligible, cupRaceAt, cupSnapshot, settleCup, type CupResult } from '../lib/cup';
@@ -209,7 +209,8 @@ export default function Page(){
  const race=game?(raceChoice&&available(game).includes(raceChoice)?raceChoice:preferRace(game)):undefined;
  // eslint-disable-next-line react-hooks/exhaustive-deps
  const card=useMemo(()=>game&&race?buildCard(game,race):undefined,[game,race,friends,online?.league?.id]);
- const odds=useMemo(()=>card?makeOdds(card.entries,card.tickets):undefined,[card]);
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ const odds=useMemo(()=>card&&race&&game?makeOdds(card.entries,card.tickets,oddsContext(game.time,race)):undefined,[card]);
  // eslint-disable-next-line react-hooks/exhaustive-deps
  const forecast=useMemo(()=>{
   if(!game||!registration)return undefined;
@@ -218,7 +219,7 @@ export default function Page(){
   const key=raceKey(game.time,race);
   if(game.cards[key]?.tickets.length)return undefined;
   const draft={...game,cards:{...game.cards,[key]:{registered:horseId,jockeyId,entries:[],tickets:[]}}};
-  return registrationPreview(race,buildCard(draft,race),key);
+  return registrationPreview(race,buildCard(draft,race),key,oddsContext(draft.time,race));
  },[game,registration,friends,online?.league?.id,online?.profile.userId]);
 
  function notify(message:string){
@@ -662,7 +663,7 @@ export default function Page(){
   return <article className={'card schedule'+(mine?' mine':'')} key={r.title}>
    {mine&&<OwnBand entry={mine} name={horseName(state,mine.horse.id,mine.horse.name)} jockey={jockeyOf(saved?.jockeyId).name}/>}
    <div className="schedule-title"><div><small>第{r.week}週{today?' ・ 開催中':''}</small><h3>{r.title}</h3></div><Grade level={r.level}/></div>
-   <p className="race-meta"><MapPin size={15}/>{r.venue} <span>·</span> {r.surface}{r.distance}m {r.age?' · '+r.age+'歳限定':''}</p>
+   <p className="race-meta"><MapPin size={15}/>{r.venue} <span>·</span> {r.surface}{r.distance}m {r.age?' · '+r.age+'歳限定':''} <GoingBadge going={goingFor(state.time,r)}/></p>
    <p className="race-cond">出走条件：{classCondition(r)} · 1着 <Yen value={prizeFor(r,0)}/></p>
    <PrizeList race={r}/>
    <div className="actions"><button className="button outline" data-coach={today&&r===currentRace?'register':undefined} disabled={!!saved?.tickets.length||!candidates.length} onClick={()=>{setRegistration({race:r,horseId:saved?.registered??candidates[0]?.id??'',jockeyId:saved?.jockeyId??'apprentice'});if(coach===5)setCoach(7);}}>{saved?.registered?'出走登録を変更':'出走登録'}</button>
@@ -772,9 +773,9 @@ export default function Page(){
       <button className="rd-chip hint" data-coach={showFirstRace?'first-race':undefined} onClick={showFirstRace?openFirstRace:advice.action}>{showFirstRace?'最初のレースへ':advice.label}</button>
      </div>
     </section>
-    {card&&odds&&targetRace?<RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} active="info"
+    {card&&odds&&targetRace?<RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} race={targetRace} going={goingFor(state.time,targetRace)} active="info"
       tabs={<BetTabs active="info" onInfo={()=>undefined} onType={i=>{openBet(targetRace);setTicketType(i);setSelected([]);}}/>}
-      caption={<p className="rt-note">{targetRace.venue} · 第{targetRace.week}週 · {targetRace.surface}{targetRace.distance}m　<b>単勝〜三連単のタブから馬券へ</b></p>}/>:<section className="card"><p>今シーズンの開催は終了しました。</p></section>}
+      caption={<p className="rt-note">{targetRace.venue} · 第{targetRace.week}週 · {targetRace.surface}{targetRace.distance}m <GoingBadge going={goingFor(state.time,targetRace)}/>　<b>単勝〜三連単のタブから馬券へ</b></p>}/>:<section className="card"><p>今シーズンの開催は終了しました。</p></section>}
     {canTakeLoan(state)&&<section className="card loan-offer"><p>手元の資金が少なくなっています。1,000万円を無利子で借りられます。返済は獲得賞金の2割ずつです。</p><button className="button outline" onClick={borrow}>1,000万円を借りる（無利子）</button></section>}
     <section className="owned">
      <div className="section-head"><div><Warehouse size={22} className="shrink-0"/><h2>所有馬</h2><span className="count">{count} / {state.stableCap}頭</span></div><button onClick={()=>go('stable')}>厩舎を見る <ChevronRight size={15}/></button></div>
@@ -852,9 +853,9 @@ export default function Page(){
     {state.history.length>0&&<section className="card"><h2>レース結果履歴</h2>{state.history.map(r=><button className="history-row" key={r.key} onClick={()=>showResult(r)}><span>{r.race.title} <small>第{r.key.split('-')[0]}年 第{r.race.week}週</small></span><ChevronRight size={16}/></button>)}</section>}
    </>}
    {view==='bet'&&(targetRace&&card&&odds?<>
-    <section className="card"><div className="schedule-title"><h1>{targetRace.title}</h1><Grade level={targetRace.level}/></div><p className="race-meta"><MapPin size={15}/>{targetRace.venue} · {targetRace.surface}{targetRace.distance}m · 第{targetRace.week}週</p><label className="registration">レース<select value={targetRace.title} onChange={e=>{setRaceChoice(available(state).find(r=>r.title===e.target.value));setSelected([]);}}>{available(state).map(r=><option key={r.title} value={r.title}>{r.title}{state.cards[raceKey(state.time,r)]?.registered?'　★自分の馬 出走':''}</option>)}</select></label>{(()=>{const mine=card?.entries.find(e=>e.owned);return mine?<OwnBand entry={mine} name={horseName(state,mine.horse.id,mine.horse.name)} jockey={jockeyOf(state.cards[raceKey(state.time,targetRace)]?.jockeyId).name} inline/>:null;})()}<PrizeList race={targetRace}/></section>
+    <section className="card"><div className="schedule-title"><h1>{targetRace.title}</h1><Grade level={targetRace.level}/></div><p className="race-meta"><MapPin size={15}/>{targetRace.venue} · {targetRace.surface}{targetRace.distance}m · 第{targetRace.week}週 <GoingBadge going={goingFor(state.time,targetRace)}/></p><label className="registration">レース<select value={targetRace.title} onChange={e=>{setRaceChoice(available(state).find(r=>r.title===e.target.value));setSelected([]);}}>{available(state).map(r=><option key={r.title} value={r.title}>{r.title}{state.cards[raceKey(state.time,r)]?.registered?'　★自分の馬 出走':''}</option>)}</select></label>{(()=>{const mine=card?.entries.find(e=>e.owned);return mine?<OwnBand entry={mine} name={horseName(state,mine.horse.id,mine.horse.name)} jockey={jockeyOf(state.cards[raceKey(state.time,targetRace)]?.jockeyId).name} inline/>:null;})()}<PrizeList race={targetRace}/></section>
     <details className="card ticket-help" key={ticketType}><summary><CircleHelp size={17}/>{types[ticketType]}とは？</summary><p>{ticketHelp[ticketType]}</p></details>
-    <RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} picked={selected} active={ticketType}
+    <RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} race={targetRace} going={goingFor(state.time,targetRace)} picked={selected} active={ticketType}
      tabs={<BetTabs active={ticketType} onInfo={()=>go('home')} onType={i=>{setTicketType(i);setSelected([]);}}/>}
      caption={<><BetPlanner type={ticketType} mode={mode} setMode={m=>{setBetMode(m);setSelected([]);}} cols={cols} col={col} setCol={setCol} multi={multi} setMulti={setMulti} axisPos={axisPos} setAxisPos={setAxisPos} points={combos.length}/><p className="rt-note runners-note">{picks[ticketType]>=2?'':(ticketType===2?'枠を':ordered(ticketType)?'着順どおりに馬を':'馬を')+picks[ticketType]+'つ選択　'}<b>名前を長押しで詳細</b>{card.entries.some(e=>e.owned)&&<span className="own-note">「自分の馬」を含む馬券も買えます</span>}</p></>}
      wrap={(e,row)=><RunnerButton key={e.number} picked={mode==='normal'?selected.includes(e.number):cols[mode==='box'?0:col].includes(e.number)} details={()=>{setRunner(e);if(coach===9)setCoach(10);}} tag={mode==='normal'?undefined:tagFor(e.number)} select={()=>tapRunner(e.number)}>{row}</RunnerButton>}/>
@@ -878,7 +879,7 @@ export default function Page(){
     {inbox.items.map(item=><button className={'inbox-item'+(item.read?'':' unread')} key={item.id} onClick={()=>openAlert(item)}><span><strong>{item.title}</strong><small>{item.detail}</small></span><ChevronRight size={17}/></button>)}
    </section>}
    {view==='result'&&result&&<>
-    <section className="card"><div className="schedule-title"><h1>{result.race.title}</h1><Grade level={result.race.level}/></div><PrizeList race={result.race}/><h2>着順</h2><div className="finish-columns"><span>タイム</span><span>着差</span></div>{result.order.map((e,i)=><div key={e.number} className="result-row finish-row"><b>{i+1}着</b>{marker(e.number)}<strong>{currentName(e)}<small className="finish-jockey">{jockeyName(e)}</small></strong><time>{formatTime(result.times[i]??0)}</time><small aria-label={result.margins[i]?'着差 '+result.margins[i]:undefined}>{result.margins[i]||'—'}</small></div>)}</section>
+    <section className="card"><div className="schedule-title"><h1>{result.race.title}</h1><Grade level={result.race.level}/></div>{result.model===2&&<p className="race-meta">{result.race.venue} · {result.race.surface}{result.race.distance}m <GoingBadge going={result.going??0}/></p>}<PrizeList race={result.race}/><h2>着順</h2><div className="finish-columns"><span>タイム</span><span>着差</span></div>{result.order.map((e,i)=><div key={e.number} className="result-row finish-row"><b>{i+1}着</b>{marker(e.number)}<strong>{currentName(e)}<small className="finish-jockey">{jockeyName(e)}</small></strong><time>{formatTime(result.times[i]??0)}</time><small aria-label={result.margins[i]?'着差 '+result.margins[i]:undefined}>{result.margins[i]||'—'}</small></div>)}</section>
     <ResultMoney result={result}/>
     <div className="actions"><button className="button primary" onClick={()=>go('training')}>トレーニングへ</button><button className="button outline" onClick={()=>go('races')}>レース一覧</button></div>
    </>}
@@ -936,7 +937,7 @@ export default function Page(){
    <section className="registration-forecast" aria-label="登録前の予想" aria-live="polite">
     <dl><div><dt>予想勝率</dt><dd>{forecast?forecast.winPct.toFixed(1)+'%':'—'}</dd></div>
     <div><dt>単勝の参考オッズ</dt><dd>{forecast?forecast.odds.toFixed(1)+'倍':'—'}</dd></div></dl>
-    <p>{forecast?forecast.trials+'回の試走結果による目安です。':'出走馬を選ぶと予想を表示します。'} 出走馬や投票でオッズは変わります。</p>
+    <p>{forecast?'能力・適性・馬場・調子・騎手から計算した目安です（オッズと同じ計算）。':'出走馬を選ぶと予想を表示します。'} 出走馬や投票でオッズは変わります。</p>
    </section>
    <h3>ジョッキー</h3><div className="choice-grid">{jockeys.map(j=>{const locked=jockeyLock(state,j.id);return <button key={j.id} data-coach={j.id==='sugawara'?'jockey':undefined} className="jockey-card" disabled={!!locked} aria-pressed={registration.jockeyId===j.id} onClick={()=>{setRegistration({...registration,jockeyId:j.id});if(coach===7)setCoach(6);}}>
     <strong>{j.name}</strong><small>{j.style===null?'補正なし':styles[j.style]+' · 出足+'+j.start+' 位置+'+j.position+' 末脚+'+j.spurt}</small><small>騎乗料 {formatYen(j.fee)}{locked?' · 🔒 '+locked:''}</small></button>;})}</div>

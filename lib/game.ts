@@ -5,10 +5,12 @@ import { automaticJockey, jockeyOf } from './jockeys';
 // ゲームロジック本体（UIから使う関数・型はすべてここから export）
 import { classes, races, type Race } from './races';
 import { clamp, seeded, shuffle, type Random } from './random';
-import { simulateRace, strength, type RaceSnapshot } from './race-engine';
+import { CURRENT_MODEL, goingFrom, simulateRace, strength, type Going, type RaceSnapshot } from './race-engine';
+import type { OddsContext } from './odds';
 import { combo, frameOf, makeOdds, winningCombos } from './odds';
 
 export { types, picks, ordered, combo, makeOdds, frameOf, takeout, winningCombos, popularity, type OddsFunction } from './odds';
+export { goingNames, mudMark, rating, winProbabilities, CURRENT_MODEL, type Going, type RaceModel } from './race-engine';
 export { strength, simulateRace, liveOrder, liveComment, formatTime, distanceBand, paceLabel, type RaceSnapshot, type LiveRunner } from './race-engine';
 
 // ───────── 定数 ─────────
@@ -111,6 +113,10 @@ export type Result = {
   notes: string[];
   /** 馬番-1 の位置に確定単勝オッズ */
   winOdds: number[];
+  /** レース計算のモデル（v16.31〜は 2。古い結果はなし＝1） */
+  model?: 2;
+  /** 馬場状態（0=良〜3=不良。model 2 のみ） */
+  going?: Going;
 };
 export type Game = {
   time: number; points: number; stableCap: number; tutorialDone: boolean; horses: Horse[]; plans: Record<string, number[]>; cards: Record<string, Card>;
@@ -278,6 +284,12 @@ export function initialGame(): Game {
 export const year = (time: number) => Math.floor((time - 1) / 52) + 1;
 export const week = (time: number) => ((time - 1) % 52) + 1;
 export const raceKey = (time: number, race: Race) => year(time) + '-' + race.week + '-' + race.title;
+/** その週・その競馬場・芝/ダートの馬場状態（同じ週の同じ競馬場は同じ馬場。誰の端末でも同じ） */
+export const goingFor = (time: number, race: Race): Going => goingFrom(seeded('going:' + year(time) + '-' + race.week + '-' + race.venue + '-' + race.surface));
+/** 出馬表・レースのオッズの前提（model 2） */
+export const oddsContext = (time: number, race: Race): OddsContext => ({ race, going: goingFor(time, race), model: CURRENT_MODEL });
+/** 結果のオッズの前提（古い結果は model 1 のまま＝払戻表示が変わらない） */
+export const resultOddsContext = (r: Pick<Result, 'race' | 'model' | 'going'>): OddsContext | undefined => (r.model === 2 ? { race: r.race, going: r.going ?? 0, model: 2 } : undefined);
 export const available = (game: Game) => races.filter(r => r.week >= week(game.time) && !game.history.some(v => v.key === raceKey(game.time, r)));
 export const nextRace = (game: Game) => available(game)[0];
 
@@ -610,6 +622,7 @@ export function field(game: Game, race: Race, registered: string | null, jockeyI
   const taken = new Set(active ? [active.name] : []);
   const names = shuffle(random, cpuNames.filter(n => !taken.has(n)));
   const band = race.distance <= 1400 ? 0 : race.distance <= 1800 ? 1 : race.distance <= 2400 ? 2 : 3;
+  const going = goingFor(game.time, race);
   const early = year(game.time) === 1 && race.week <= 6 && race.level <= 1;
   return Array.from({ length: size }, (_, i) => {
     const owned = i === gate && !!active;
@@ -622,7 +635,7 @@ export function field(game: Game, race: Race, registered: string | null, jockeyI
     cpu.recovery = random() < 0.08;
     cpu.level = race.level;
     const h = owned && active ? active : cpu;
-    return { number: i + 1, frame: i + 1, horse: h, strength: strength(h, race), owned, jockeyId: owned ? jockeyOf(jockeyId).id : automaticJockey(i + 1) };
+    return { number: i + 1, frame: i + 1, horse: h, strength: strength(h, race, { going }), owned, jockeyId: owned ? jockeyOf(jockeyId).id : automaticJockey(i + 1) };
   });
 }
 
@@ -636,7 +649,7 @@ export function raceDayCard(game: Game, race: Race, card: Card): { card: Card; r
   if (!own) return { card, refund: 0 };
   const horse = game.horses.find(h => h.id === own.horse.id);
   if (horse && eligible(horse, race))
-    return { card: { ...card, entries: card.entries.map(e => (e === own ? { ...e, horse, strength: strength(horse, race) } : e)) }, refund: 0 };
+    return { card: { ...card, entries: card.entries.map(e => (e === own ? { ...e, horse, strength: strength(horse, race, { going: goingFor(game.time, race) }) } : e)) }, refund: 0 };
   const size = card.entries.length;
   const names = new Set(card.entries.filter(e => e !== own).map(e => e.horse.name));
   const pool = field(game, race, null);
@@ -679,9 +692,10 @@ export function runRace(game: Game, race: Race, card: Card, random: Random = Mat
   const existing = game.history.find(r => r.key === key);
   if (existing) return { game, result: existing };
 
-  const sim = simulateRace(race, card.entries, random);
+  const going = goingFor(game.time, race);
+  const sim = simulateRace(race, card.entries, random, { model: 2, going });
   const order = sim.finish.map(n => card.entries.find(e => e.number === n)).filter((e): e is Entry => !!e);
-  const odds = makeOdds(card.entries, card.tickets);
+  const odds = makeOdds(card.entries, card.tickets, oddsContext(game.time, race));
   const size = card.entries.length;
   const payouts = card.tickets.map(t => {
     const hit = winningCombos(t.type, sim.finish, size).some(ns => combo(t.type, ns) === combo(t.type, t.numbers));
@@ -725,6 +739,7 @@ export function runRace(game: Game, race: Race, card: Card, random: Random = Mat
     key, race, order, payouts, tickets: card.tickets, prize,
     times: sim.times, finishTimes: sim.finishTimes, margins: sim.margins, timeline: sim.timeline, pace: sim.pace, notes,
     winOdds: card.entries.map(e => odds(0, [e.number])),
+    model: 2, going,
   };
   const cards = { ...game.cards };
   delete cards[key];

@@ -1,24 +1,19 @@
-import { simulateRace } from './race-engine';
-import { makeOdds } from './odds';
-import { seeded } from './random';
+import { winProbabilities } from './race-engine';
+import { makeOdds, type OddsContext } from './odds';
 import type { Card } from './game';
 import type { Race } from './races';
 
-export function registrationPreview(race: Race, card: Card, raceKey: string) {
+/**
+ * 出走登録の画面の見込み。v16.31〜は、レースと同じ実効の能力（適性・馬場・調子・騎手）から出した勝率をそのまま出す
+ * （オッズの元と同じ数字なので、見込みとオッズが食い違わない）。
+ */
+export function registrationPreview(race: Race, card: Card, _raceKey: string, ctx: OddsContext) {
  const entry = card.entries.find(e => e.owned && e.horse.id === card.registered);
  if (!entry) return undefined;
-
- // Use the same trial seeds for each candidate so changing the selection does
- // not reroll the prediction independently of the horse or jockey.
- const trials = 48;
- let wins = 0;
- for (let i=0;i<trials;i++){
-  const run=simulateRace(race,card.entries,seeded('registration:'+raceKey+':'+i));
-  if(run.finish[0]===entry.number)wins++;
- }
+ const p = winProbabilities(race, card.entries, ctx.going ?? 0);
  return {
-  winPct: wins/trials*100,
-  trials,
-  odds: makeOdds(card.entries,card.tickets)(0,[entry.number]),
+  winPct: (p[card.entries.indexOf(entry)] ?? 0) * 100,
+  trials: 0,
+  odds: makeOdds(card.entries, card.tickets, ctx)(0, [entry.number]),
  };
 }

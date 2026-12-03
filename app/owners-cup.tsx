@@ -3,7 +3,7 @@ import { friendlyError } from '../lib/errors';
 // オーナーズカップ：毎週月曜 0:00（日本時間）発走の友だち対抗戦（計算は lib/cup.ts、通信は lib/cup-online.ts）
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ChevronRight, MapPin, PlayCircle, RefreshCw, Trophy } from 'lucide-react';
-import { CUP_RACE, CUP_TITLE, cupCountdown, cupDate, cupEligible, cupCourseLabel, cupRace, cupRaceAt, cupReplay, cupSnapshot, WEEK_MS, type CupResult } from '../lib/cup';
+import { CUP_RACE, CUP_TITLE, cupCountdown, cupDate, cupEligible, cupCourseLabel, cupGoing, cupGoingLabel, cupRace, cupRaceAt, cupReplay, cupSnapshot, WEEK_MS, type CupResult } from '../lib/cup';
 import { loadCupWeek, saveCupEntry, serverNow, syncServerClock, withdrawCupEntry, type CupWeek } from '../lib/cup-online';
 import { formatTime, prizeFor, rarity, styles, type Game, type Result } from '../lib/game';
 import { formatYen, formatYenJa } from '../lib/economy';
@@ -109,7 +109,7 @@ export function OwnersCup(p: Props) {
  return <>
   <section className="card cup-head">
    <div className="schedule-title"><h1>{CUP_TITLE}</h1><Grade level={CUP_RACE.level}/></div>
-   <p className="race-meta"><MapPin size={15}/>{cupCourseLabel(raceAt)} · {race.model}の舞台</p>
+   <p className="race-meta"><MapPin size={15}/>{cupCourseLabel(raceAt)} · {race.model}の舞台{cupGoingLabel(raceAt)&&<span className="going-badge">{cupGoingLabel(raceAt)}</span>}</p>
    <p className="cup-next muted">コースは毎週かわります（来週は {cupCourseLabel(raceAt + WEEK_MS)}）</p>
    <div className="cup-clock" aria-live="off">
     <CalendarClock size={20}/>
@@ -139,7 +139,7 @@ export function OwnersCup(p: Props) {
      {mine && (!owned ? <p className="cup-warn">{mine.horse.name}は厩舎にいないため、最後に登録した状態で出走します。</p>
       : !cupEligible(owned) ? <p className="cup-warn">{mine.horse.name}は{owned.injury ? 'ケガで休養中' : '引退'}のため、最後に登録した状態で出走します。別の馬に変えることもできます。</p> : null)}
      <h3>出走馬</h3>
-     <p className="muted">今週は {cupCourseLabel(raceAt)}。距離と{race.surface}の適性が合う馬が有利です。</p>
+     <p className="muted">今週は {cupCourseLabel(raceAt)}{cupGoingLabel(raceAt)?'（'+cupGoingLabel(raceAt)+'）':''}。距離と{race.surface}の適性が合う馬が有利です{cupGoingLabel(raceAt)&&cupGoing(raceAt)>0?'。道悪はパワー型が有利':''}。</p>
      {horses.length ? <div className="choice-grid">{horses.map(h => <button key={h.id} className="button outline" aria-pressed={h.id === pickHorse} onClick={() => setHorseId(h.id)}>{h.name} <RankBadge horse={h}/></button>)}</div>
       : <p className="muted">出られる馬がいません（現役でケガをしていない馬が必要です）。</p>}
      <h3>ジョッキー</h3>

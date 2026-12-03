@@ -7,7 +7,7 @@ import { formatYen, gachaPrice, itemGachaPrice } from '../lib/economy';
 import { ITEMS, PICKUP_COUNT, PICKUP_WEEKS, isSpecialPickup, pickupFor, pickupRates } from '../lib/gacha';
 import { horseGachaOdds, itemGachaOdds, pickupGachaOdds } from '../lib/gacha-odds';
 import { OddsList } from './gacha-odds';
-import { aptitudes, rarity, stats, styles, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
+import { aptitudes, forms, goingNames, mudMark, rarity, stats, styles, types, type Entry, type Game, type Horse, type Result } from '../lib/game';
 import { classes, type Race } from '../lib/races';
 import { HorsePortrait, appearanceOf, preloadRaceGait, raceHorsePhoto } from './horse-art';
 import { Sheet } from './stable-updates';
@@ -171,12 +171,33 @@ function recentOf(game: Game, horseId: string) {
 }
 const ownerBadge = (e: Entry) => (e.owned ? 'mine' : e.ownerId ? 'friend' : '');
 
-export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, caption, tabs, active }: {
+/** 出馬表の1行に出す「今回の条件への向き」：距離・芝ダの適性、調子、疲労、（道悪のとき）道悪の向き */
+const APT_LETTER = 'GFEDCBAS';
+const aptTone = (a: number) => (a >= 6 ? 'good' : a >= 4 ? 'mid' : 'bad');
+export function FitLine({ horse, race, going }: { horse: Horse; race: Race; going: number }) {
+  const d = race.distance <= 1400 ? 0 : race.distance <= 1800 ? 1 : race.distance <= 2400 ? 2 : 3;
+  const sf = race.surface === '芝' ? 4 : 5;
+  const mud = mudMark(horse);
+  const formTone = horse.form >= 3 ? 'good' : horse.form <= 1 ? 'bad' : 'mid';
+  return <span className="rt-fit">
+    <i className={aptTone(horse.apt[d])}>{aptitudes[d]}<b>{APT_LETTER[horse.apt[d]]}</b></i>
+    <i className={aptTone(horse.apt[sf])}>{race.surface === '芝' ? '芝' : 'ダ'}<b>{APT_LETTER[horse.apt[sf]]}</b></i>
+    <i className={formTone}>{forms[horse.form]}</i>
+    {horse.fatigue >= 30 && <i className={horse.fatigue >= 60 ? 'bad' : 'mid'}>疲労{horse.fatigue}%</i>}
+    {going > 0 && <i className={mud === '◎' ? 'good' : mud === '×' ? 'bad' : 'mid'}>道悪<b>{mud}</b></i>}
+  </span>;
+}
+/** 馬場状態のバッジ（良・稍重・重・不良） */
+export const GoingBadge = ({ going }: { going: number }) => <span className={'going-badge g' + going}>馬場 {goingNames[going]}</span>;
+
+export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, caption, tabs, active, race, going }: {
   entries: Entry[]; game: Game; odds: (type: number, numbers: number[]) => number; pop: Map<number, number>;
   name: (e: Entry) => string; sub: (e: Entry) => string; picked?: number[];
   wrap?: (e: Entry, row: ReactNode) => ReactNode; caption?: ReactNode;
   /** 券種タブ（BetTabs）。渡すと表の上辺にくっついた1枚のパネルになる */
   tabs?: ReactNode; active?: number | 'info';
+  /** 渡すと各馬に今回の条件への向き（適性・調子・道悪）を出す */
+  race?: Race; going?: number;
 }) {
   const marks = marksOf(entries, pop);
   const tone = tabColor(active ?? 'info');
@@ -195,6 +216,7 @@ export function RaceTable({ entries, game, odds, pop, name, sub, picked, wrap, c
         <span className="rt-form"><em>近走</em>{[0, 1, 2].map(i => recent[i]
           ? <i key={i} className={'has ' + placeColor(recent[i].place)}><u className={'lv' + recent[i].level}>{shortClass(recent[i].level)}</u><b>{recent[i].place}</b></i>
           : <i key={i}><u>&nbsp;</u><b>–</b></i>)}</span></span>
+        {race && <FitLine horse={e.horse} race={race} going={going ?? 0}/>}
       </>;
       return wrap ? wrap(e, row) : <div key={e.number} className={'rt-row' + (picked?.includes(e.number) ? ' picked' : '') + (e.owned ? ' own' : '')}>{row}</div>;
     })}

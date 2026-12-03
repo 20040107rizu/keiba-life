@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { combo, makeOdds, ordered, types, winningCombos, type Result } from '../../lib/game';
+import { combo, makeOdds, ordered, resultOddsContext, types, winningCombos, type Result } from '../../lib/game';
 
 const units=(n:number)=>n.toLocaleString('ja-JP')+'円';
 /** 的中圏内の顔ぶれがこの時間変わらなければ並べ替える（接戦で札が行き来しないように） */
@@ -16,7 +16,7 @@ export function RaceTickets({result,positions,started,finished,balance}:{
   if(!result.tickets.length)return [];
   // The tote model is seeded by draw order, while the stored result uses finish order.
   const field=[...result.order].sort((a,b)=>a.number-b.number);
-  const odds=makeOdds(field,result.tickets);
+  const odds=makeOdds(field,result.tickets,resultOddsContext(result));
   return result.tickets.map(t=>({min:odds(t.type,t.numbers),max:odds(t.type,t.numbers,0,undefined,'max')}));
  },[result]);
  const ranks=finished?result.order.map(entry=>entry.number):positions;

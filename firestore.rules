@@ -145,7 +145,9 @@ service cloud.firestore {
           && ((cupTime() < 1796569200000 && data().keys().hasOnly(['raceAt', 'uids', 'order', 'createdBy', 'createdAt']))
             || (cupTime() >= 1796569200000
               && data().keys().hasOnly(['raceAt', 'uids', 'order', 'createdBy', 'createdAt', 'v', 'size'])
-              && data().v == 2 && data().size is int && data().size >= 1 && data().size == data().uids.size()))
+              // 2026-12-14 の回から新しいレース計算（v=3）。それより前の回は v=2
+              && ((cupTime() < 1797174000000 && data().v == 2) || (cupTime() >= 1797174000000 && data().v == 3))
+              && data().size is int && data().size >= 1 && data().size == data().uids.size()))
           && data().raceAt == cupTime()
           && data().uids is list && data().uids.size() <= 16
           && data().order is string && data().order.size() < 100000
