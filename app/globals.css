@@ -1362,3 +1362,44 @@ body{background:linear-gradient(180deg,#e7f3e1,#cfe5c8) fixed;color:var(--ink)}
 .going-badge.g1{background:#eef4fb;color:#285a96;border-color:#9fbde3}
 .going-badge.g2{background:#e3ecf8;color:#1d4d8c;border-color:#7ea4d8}
 .going-badge.g3{background:#d6e2f4;color:#163e74;border-color:#5f8ccc}
+/* v16.32 案内：今やること・遊び方・はじめの紹介 */
+.todo-card{display:grid;gap:6px;padding:11px 12px 12px;border:2px solid #e9b93c;background:linear-gradient(#fffdf3,#fff8dc)}
+.todo-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.todo-head small{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:900;color:#8a6200;background:#ffe9a6;border-radius:6px;padding:2px 8px}
+.todo-help{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 6px 0 10px;margin:-8px -4px -8px 0;font-size:13px;font-weight:850;color:#1b57c4}
+.todo-title{margin:0;font-size:18px;font-weight:950;color:#17392d;line-height:1.3}
+.todo-detail{margin:0;font-size:13px;color:#4b5d52;line-height:1.5}
+.todo-go{min-height:46px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:900}
+.todo-more{display:grid;gap:5px;margin-top:2px}
+.todo-more>small{font-size:11px;font-weight:800;color:#6a7a70}
+.todo-chip{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:6px 10px;border:1.5px solid #e1d3a2;border-radius:10px;background:#fff;text-align:left;font-size:13px;font-weight:750;color:#33463b;line-height:1.3}
+.todo-chip b{flex:0 0 auto;display:inline-flex;align-items:center;font-size:12px;font-weight:900;color:#1b57c4}
+.todo-notice{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 10px;border-radius:10px;background:#eaf2ff;border:1.5px solid #a9c5f2;font-size:12.5px;font-weight:700;color:#244a86;line-height:1.4}
+.todo-notice span{flex:1;min-width:0}
+.todo-notice button{min-height:44px;padding:0 10px;font-weight:900;color:#1b57c4;font-size:13px}
+.todo-notice .todo-x{padding:0 8px;color:#5a6e94}
+.howto-top h1{display:flex;align-items:center;gap:7px;margin:0 0 4px}
+.howto-top h2{font-size:16px;margin:12px 0 6px}
+.howto-flow{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.howto-rows{display:grid;gap:6px;margin-top:8px}
+.howto-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name chev" "text text";align-items:center;gap:2px 8px;width:100%;padding:9px 11px;border:1.5px solid var(--line);border-radius:11px;background:#fff;text-align:left;color:inherit;font:inherit;min-height:44px}
+.howto-row b{grid-area:name;font-size:14.5px;font-weight:900;color:#17392d}
+.howto-row span{grid-area:text;font-size:12.5px;line-height:1.5;color:#4b5d52}
+.howto-row svg{grid-area:chev;color:#7a8a80}
+.howto-row.plain{background:#f8faf5}
+.howto-flow .howto-row{grid-template-columns:28px minmax(0,1fr) auto;grid-template-areas:"num name chev" "num text text"}
+.howto-flow .howto-row i{grid-area:num;align-self:start;width:26px;height:26px;border-radius:50%;background:#2a9a4a;color:#fff;font-style:normal;font-weight:900;display:grid;place-items:center;font-size:14px;margin-top:1px}
+.howto-section>summary{cursor:pointer;font-size:16px;font-weight:900;color:#17392d;min-height:44px;display:flex;align-items:center}
+.howto-end{display:grid}
+.welcome{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;padding:16px;background:rgba(10,22,16,.78)}
+.welcome-card{position:relative;width:100%;max-width:380px;max-height:100%;overflow:auto;padding:26px 18px 18px;border-radius:20px;background:#fffdf6;border:3px solid #e9b93c;box-shadow:0 14px 40px #0008;display:grid;gap:10px;text-align:center}
+.welcome-skip{position:absolute;top:2px;right:4px;min-height:44px;padding:0 12px;font-size:13px;font-weight:850;color:#6a7a70}
+.welcome-icon{width:60px;height:60px;margin:6px auto 0;border-radius:50%;display:grid;place-items:center;background:#17392d;color:#ffe9a6}
+.welcome-card h2{margin:0;font-size:20px;font-weight:950;color:#17392d}
+.welcome-card ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14.5px;line-height:1.55;color:#33463b;text-align:left}
+.welcome-dots{display:flex;justify-content:center;gap:7px;margin-top:2px}
+.welcome-dots i{width:8px;height:8px;border-radius:50%;background:#d7dccf}.welcome-dots i.on{background:#e9a000;width:22px;border-radius:5px}
+.welcome-actions{display:flex;gap:8px}.welcome-actions .button{flex:1;min-height:46px;display:flex;align-items:center;justify-content:center;gap:5px}
+.howto-lead{display:flex;gap:8px;align-items:flex-start;margin:0;font-size:13.5px;line-height:1.55;color:#33463b}
+.howto-lead svg{flex:none;margin-top:2px;color:#2a9a4a}
+.howto-top h2:first-of-type{margin-top:10px}

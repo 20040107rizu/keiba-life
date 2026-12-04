@@ -1365,3 +1365,26 @@ test('v16.31 owners cup: weeks from 12/14 use model 2 and v3 results; earlier we
  const r1 = computeCup(CUP_MODEL2_FROM - WEEK, entries)!;
  assert.equal(cupResultDoc(r1).v, 2);
 });
+
+test('v16.32 今やること guide: picks the right next step and extras from the game state', async () => {
+ const { guideSteps } = await import('../lib/guide');
+ const base = { phase: 0 as const, raceTitle: 'メイクデビュー東京', activeHorses: 3, funds: 5_000_000, canLoan: false, stableRoom: true, marketNew: false, cupTodo: false };
+ assert.equal(guideSteps(base).main.id, 'train');
+ assert.equal(guideSteps({ ...base, phase: 1 }).main.go, 'races');
+ assert.match(guideSteps({ ...base, phase: 1 }).main.detail, /メイクデビュー東京/);
+ assert.equal(guideSteps({ ...base, phase: 2 }).main.go, 'bet');
+ assert.equal(guideSteps({ ...base, phase: 3 }).main.go, 'watch');
+ assert.equal(guideSteps({ ...base, phase: 4 }).main.go, 'week');
+ // 馬がいないとき：お金があればガチャ、なければ借入、借りられなければ週を進める
+ assert.equal(guideSteps({ ...base, activeHorses: 0, funds: 3_000_000 }).main.go, 'gacha');
+ assert.equal(guideSteps({ ...base, activeHorses: 0, funds: 100_000, canLoan: true }).main.go, 'loan');
+ assert.equal(guideSteps({ ...base, activeHorses: 0, funds: 100_000 }).main.go, 'week');
+ // ほかにできること：多くても3つ、ケガ＞疲労の順、通常は空
+ assert.deepEqual(guideSteps(base).more, []);
+ const busy = guideSteps({ ...base, funds: 50_000_000, injured: { name: 'ライフチャンプ', weeks: 4 }, tired: { name: 'x', fatigue: 80 }, marketNew: true, cupTodo: true });
+ assert.deepEqual(busy.more.map(s => s.id), ['injured', 'cup', 'market']);
+ assert.match(busy.more[0].title, /ライフチャンプがケガ（全治4週）/);
+ assert.equal(guideSteps({ ...base, tired: { name: 'x', fatigue: 80 } }).more[0].id, 'tired');
+ assert.equal(guideSteps({ ...base, funds: 20_000_000 }).more[0].id, 'gacha');
+ assert.equal(guideSteps({ ...base, funds: 20_000_000, stableRoom: false }).more.length, 0);
+});

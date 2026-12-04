@@ -31,6 +31,8 @@ import { appearanceOf } from './horse-art';
 import { phases, ticketHelp, AdvisorPortrait } from './guide';
 import { Coach, type Tip } from './coach';
 import { readDevice, writeDevice, useInbox, type Alert } from './inbox';
+import { HowTo, Welcome, TodoCard, type HowToGo } from './howto';
+import { guideSteps, type GuideGo, type GuideStep } from '../lib/guide';
 import { BreedPanel, LeagueView, PedigreeView, RankingView } from './screens';
 import { TrainingReport, TrainingScene, premiumInfo } from './training-scene';
 import { BetTabs, GoingBadge, GachaShop, LoadingScreen, RaceBand, RaceTable, SideTile, Silhouette, type GachaKind } from './chrome';
@@ -41,7 +43,7 @@ import { catchUpCups, loadCupWeek, refreshCupEntry, serverNow } from '../lib/cup
 
 const tabs=[['home','ホーム',House],['stable','厩舎',Warehouse],['training','調教',Zap],['gacha','ガチャ',Sparkles],['races','レース',Trophy],['bet','馬券',TicketIcon],['rank','ランキング',BarChart3]] as const;
 const RaceThree=dynamic(()=>import('./race3d/player'),{ssr:false,loading:()=> <section className="broadcast three-loading-shell"><LoadingScreen compact/></section>});
-type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits'|'gacha'|'cup';
+type View=typeof tabs[number][0]|'horse'|'training'|'silks'|'watch'|'result'|'pedigree'|'league'|'inbox'|'settings'|'credits'|'gacha'|'cup'|'guide';
 type StableTab='own'|'market'|'breed'|'archive';
 const colors=['#1F6B3A','#C9A24B','#b62837','#22539e','#f7db52','#ffffff','#0B1F33'];
 const colorNames=['グリーン','ゴールド','レッド','ブルー','イエロー','ホワイト','ネイビー'];
@@ -95,6 +97,8 @@ export default function Page(){
  const [restoring,setRestoring]=useState(false);
  const [accountError,setAccountError]=useState('');
  const [advisor,setAdvisor]=useState(true);
+ const [welcome,setWelcome]=useState(false);
+ const [guideNotice,setGuideNotice]=useState(false);
  const [trainingFx,setTrainingFx]=useState(true);
  const [paddockFx,setPaddockFx]=useState(true);
  const [scene,setScene]=useState<{logs:TrainingLog[];focusId:string}>();
@@ -145,7 +149,9 @@ export default function Page(){
   }
   const name=profile?.nickname??readDevice<string>('nickname','');
   setNickname(name);setNameDraft(name);
-  if(name&&!loaded.tutorialDone)setCoach(0);
+  // v16.32 案内：はじめての人には短い紹介→チュートリアル。前から遊んでいる人には「遊び方ができました」を一度だけ（端末の設定に別保存。セーブは変えない）
+  if(name&&!loaded.tutorialDone){if(readDevice('welcomeSeen',false))setCoach(0);else setWelcome(true);}
+  else if(name&&!readDevice('welcomeSeen',false)&&!readDevice('guideNoticeSeen',false)){setGuideNotice(true);writeDevice('welcomeSeen',true);}
   if(profile){
    setTransfer(savedTransferCode(profile.userId));
    await publishStable(loaded).catch(()=>undefined);
@@ -349,7 +355,7 @@ export default function Page(){
     await syncLeague(profile,loaded);
    }
    writeDevice('nickname',name);setNickname(name);
-   if(!gameRef.current?.tutorialDone)setCoach(0);
+   if(!gameRef.current?.tutorialDone){if(readDevice('welcomeSeen',false))setCoach(0);else setWelcome(true);}
   }catch{setAccountError('名前を登録できませんでした。通信状態を確認してもう一度お試しください。');}
   finally{setBusy(false);}
  }
@@ -368,6 +374,13 @@ export default function Page(){
   })();
  }
  function startCoach(){go('home');setCoach(0);}
+ function finishWelcome(){writeDevice('welcomeSeen',true);setWelcome(false);if(gameRef.current&&!gameRef.current.tutorialDone)setCoach(0);}
+ function closeGuideNotice(){writeDevice('guideNoticeSeen',true);setGuideNotice(false);}
+ function openHowTo(target:HowToGo){
+  if(target==='stable'||target==='market'||target==='breed'){setStableTab(target==='stable'?'own':target);go('stable');}
+  else if(target==='training')openHorse(state.horses.find(h=>!h.retired&&!isFoal(h))??horse,'training');
+  else go(target);
+ }
  if(!game||!bootDone)return <LoadingScreen/>;
  const accountForm=<form className="account-form" onSubmit={e=>{e.preventDefault();void saveNickname();}}>
   <label className="field">あなたの名前（ニックネーム）<input autoComplete="nickname" maxLength={20} value={nameDraft} onChange={e=>setNameDraft(e.target.value)}/></label>
@@ -418,9 +431,9 @@ export default function Page(){
   const name=friends.find(f=>f.userId===e.ownerId)?.horses.find(h=>h.id===e.horse.id.split(':').slice(2).join(':'))?.name;
   return name?runnerName({...e,horse:{...e.horse,name}}):runnerName(e);
  }
- const activeTab=view==='training'?'training':view==='horse'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'||view==='cup'?'rank':view;
- const headers:Record<View,string>={gacha:'ガチャショップ',home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット',cup:'オーナーズカップ'};
- const back:Partial<Record<View,View>>={gacha:'home',horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',cup:'league',inbox:'home',credits:'settings',settings:'home'};
+ const activeTab=view==='guide'?'home':view==='training'?'training':view==='horse'||view==='silks'||view==='pedigree'?'stable':view==='watch'||view==='result'?'races':view==='league'||view==='cup'?'rank':view;
+ const headers:Record<View,string>={gacha:'ガチャショップ',home:'競馬ライフ',stable:'厩舎',horse:'馬の詳細',training:'トレーニング',races:'レース',bet:'馬券購入',watch:'レース観戦',result:'レース結果',silks:'勝負服デザイン',rank:'ランキング',pedigree:'血統表',league:'リーグ',inbox:'通知',settings:'設定',credits:'クレジット',cup:'オーナーズカップ',guide:'遊び方'};
+ const back:Partial<Record<View,View>>={gacha:'home',horse:'stable',training:'horse',silks:'stable',result:resultBack,pedigree:'horse',league:'rank',cup:'league',inbox:'home',credits:'settings',settings:'home',guide:'home'};
  const count=activeCount(state);
  const schedule=available(state);
  const today=schedule.filter(item=>item.week===week(state.time));
@@ -438,7 +451,22 @@ export default function Page(){
   {title:'レースを観戦しよう', detail:(currentRace?.title??'')+'の購入済み馬券は、ゴール後に精算されます。', label:'レースを開始', action:()=>currentRace&&start(currentRace)},
   {title:'次の週へ進もう', detail:'設定したトレーニングを実施して、開催日程を1週進めます。', label:'次の週へ進む', action:()=>moveTime(false)},
  ][phase];
- const advisorVisible=advisor&&['home','training','races','bet'].includes(view);
+ const guide=guideSteps({phase,raceTitle:currentRace?.title??'',activeHorses:state.horses.filter(h=>!h.retired&&!isFoal(h)).length,funds:state.points-ridingFees,canLoan:canTakeLoan(state),stableRoom:count<state.stableCap,
+  injured:state.horses.filter(h=>!h.retired&&h.injury>0).map(h=>({name:h.name,weeks:h.injury}))[0],
+  tired:state.horses.filter(h=>!h.retired&&!isFoal(h)&&!h.injury&&h.fatigue>=70).map(h=>({name:h.name,fatigue:Math.round(h.fatigue)}))[0],
+  marketNew:state.market.length>0&&marketSeen!==state.time,cupTodo:!!online?.profile&&!cupEntered[cupRaceAt(serverNow())]&&state.horses.some(cupEligible)});
+ function runGuide(g:GuideGo){
+  if(g==='gacha')go('gacha');
+  else if(g==='market'||g==='stable'){setStableTab(g==='market'?'market':'own');go('stable');}
+  else if(g==='training')openHorse(trainingHorse,'training');
+  else if(g==='races')go('races');
+  else if(g==='bet'){if(currentRace)openBet(currentRace);}
+  else if(g==='watch'){if(currentRace)start(currentRace);}
+  else if(g==='week')moveTime(false);
+  else if(g==='cup')go('cup');
+  else if(g==='loan')borrow();
+ }
+ const advisorVisible=advisor&&['training','races','bet'].includes(view);
  const advisorAction=view==='training'
   ?{title:'メニューを決めたら、今週の計画を確認しましょう。',label:'計画へ',action:()=>document.getElementById('training-plan')?.scrollIntoView()}
   :view==='bet'
@@ -744,6 +772,7 @@ export default function Page(){
     {back[view]?<button className="icon-button" aria-label="戻る" onClick={()=>go(back[view]!)}><ArrowLeft size={22}/></button>:<span className="view-crest" aria-hidden="true"><Flag size={18}/></span>}
     <div className="brand"><div>{headers[view]}</div><small>シーズン{year(state.time)} · 第{week(state.time)}週</small></div>
     <div className="header-tools">
+     {view!=='guide'&&<button className="header-icon" aria-label="遊び方" onClick={()=>go('guide')}><CircleHelp size={19}/></button>}
      <button className="header-icon" aria-label={unread?'通知（未読'+unread+'件）':'通知'} onClick={()=>go('inbox')}><Bell size={19}/>{unread>0&&<b>{unread>99?'99+':unread}</b>}</button>
      <button className="header-icon" aria-label="設定" onClick={()=>go('settings')}><Settings size={18}/></button>
     </div>
@@ -770,9 +799,10 @@ export default function Page(){
      </div>
      <div className="rd-hero-foot">
       <button className="rd-chip entry" onClick={()=>go('races')}>{registeredHorse?<><small>出走登録済み</small><b>{registeredHorse.name}</b></>:<><small>{currentRace?'今週のレース':'次の開催'}</small><b>{currentRace?'出走登録':'レース日程'}</b></>}{registerTodo&&<i className="tile-badge" aria-hidden="true">!</i>}</button>
-      <button className="rd-chip hint" data-coach={showFirstRace?'first-race':undefined} onClick={showFirstRace?openFirstRace:advice.action}>{showFirstRace?'最初のレースへ':advice.label}</button>
+      {(showFirstRace||!advisor)&&<button className="rd-chip hint" data-coach={showFirstRace?'first-race':undefined} onClick={showFirstRace?openFirstRace:advice.action}>{showFirstRace?'最初のレースへ':advice.label}</button>}
      </div>
     </section>
+    {advisor&&<TodoCard main={guide.main} more={guide.more} onMain={()=>runGuide(guide.main.go)} onMore={(step:GuideStep)=>runGuide(step.go)} onHelp={()=>go('guide')} notice={guideNotice} closeNotice={closeGuideNotice}/>}
     {card&&odds&&targetRace?<RaceTable entries={card.entries} game={state} odds={odds} pop={popularity(card.entries,odds)} name={currentName} sub={e=>jockeyName(e)+' '+styles[e.horse.style]} race={targetRace} going={goingFor(state.time,targetRace)} active="info"
       tabs={<BetTabs active="info" onInfo={()=>undefined} onType={i=>{openBet(targetRace);setTicketType(i);setSelected([]);}}/>}
       caption={<p className="rt-note">{targetRace.venue} · 第{targetRace.week}週 · {targetRace.surface}{targetRace.distance}m <GoingBadge going={goingFor(state.time,targetRace)}/>　<b>単勝〜三連単のタブから馬券へ</b></p>}/>:<section className="card"><p>今シーズンの開催は終了しました。</p></section>}
@@ -782,6 +812,7 @@ export default function Page(){
      <div className="horse-list">{state.horses.slice(0,4).map(horseRow)}</div>
     </section>
    </>}
+   {view==='guide'&&<HowTo open={openHowTo} replay={startCoach}/>}
    {view==='gacha'&&<GachaShop game={state} activeCount={count} onDraw={draw} onClose={()=>go('home')}/>}
    {view==='stable'&&<>
     <div className="section-head"><div><Warehouse size={22}/><h1>厩舎</h1><span className={'count'+(count+(state.pregnancies??[]).length>state.stableCap?' over':'')}>{count} / {state.stableCap}頭</span></div><button onClick={()=>{setSilk(state.silks);go('silks');}}><Shirt size={16}/> 勝負服</button></div>
@@ -862,7 +893,7 @@ export default function Page(){
     {card.tickets.length>0&&<PurchasedTickets tickets={card.tickets} title={presale?'購入済み馬券（前売り）':'購入済み馬券'}/>}
    </>:<section className="card"><h2>購入できるレースがありません</h2><button className="button primary" onClick={()=>go('training')}>次の週へ</button></section>)}
    {view==='watch'&&result&&<RaceThree key={result.key} result={result} showNumbers={showNumbers} balance={raceBalance} settledBalance={state.points} audioMode={raceAudioMode} initialSound={raceAudioDefault} onFinish={()=>{if(result.key.startsWith('cup:')){go('cup');return;}showResult(result);if(coach===12)setCoach(13);notify(locked?'レース結果が出ました。':'レース結果が出ました。次の週へ進めます。');}}/>}
-   {view==='settings'&&<section className="card"><h1>設定</h1><label className="setting-row"><span><strong>調教師のアドバイス</strong><small>画面下部に今やることを表示します。</small></span><input type="checkbox" checked={advisor} onChange={event=>{setAdvisor(event.target.checked);writeDevice('advisor',event.target.checked);}}/></label><label className="setting-row"><span><strong>ホームのパドック映像</strong><small>次のレースのパドックを動画で流します。オフにすると静止画になります。</small></span><input type="checkbox" checked={paddockFx} onChange={event=>{setPaddockFx(event.target.checked);writeDevice('paddockFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>調教の演出を表示</strong><small>週を進めたとき、調教の様子と能力の伸びを見せます。</small></span><input type="checkbox" checked={trainingFx} onChange={event=>{setTrainingFx(event.target.checked);writeDevice('trainingFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>馬の頭上に馬番を表示</strong><small>3Dレース中継の表示設定です。</small></span><input type="checkbox" checked={showNumbers} onChange={event=>{setShowNumbers(event.target.checked);writeDevice('raceHorseNumbers',event.target.checked);}}/></label><label className="setting-row"><span><strong>観戦開始時にレース音声をオン</strong><small>初期設定はオフです。</small></span>
+   {view==='settings'&&<section className="card"><h1>設定</h1><button className="button outline" onClick={()=>go('guide')}><CircleHelp size={17}/>遊び方を見る</button><label className="setting-row"><span><strong>調教師のアドバイス</strong><small>ホームの「今やること」と、画面下の案内を表示します。</small></span><input type="checkbox" checked={advisor} onChange={event=>{setAdvisor(event.target.checked);writeDevice('advisor',event.target.checked);}}/></label><label className="setting-row"><span><strong>ホームのパドック映像</strong><small>次のレースのパドックを動画で流します。オフにすると静止画になります。</small></span><input type="checkbox" checked={paddockFx} onChange={event=>{setPaddockFx(event.target.checked);writeDevice('paddockFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>調教の演出を表示</strong><small>週を進めたとき、調教の様子と能力の伸びを見せます。</small></span><input type="checkbox" checked={trainingFx} onChange={event=>{setTrainingFx(event.target.checked);writeDevice('trainingFx',event.target.checked);}}/></label><label className="setting-row"><span><strong>馬の頭上に馬番を表示</strong><small>3Dレース中継の表示設定です。</small></span><input type="checkbox" checked={showNumbers} onChange={event=>{setShowNumbers(event.target.checked);writeDevice('raceHorseNumbers',event.target.checked);}}/></label><label className="setting-row"><span><strong>観戦開始時にレース音声をオン</strong><small>初期設定はオフです。</small></span>
     <input type="checkbox" checked={raceAudioDefault} onChange={event=>{setRaceAudioDefault(event.target.checked);writeDevice('raceAudioDefault',event.target.checked);}}/></label>
    <label className="setting-row"><span><strong>レース音声の種類</strong><small>観戦画面で音声をオンにしたときの内容</small></span>
     <select value={raceAudioMode} onChange={event=>{const mode=event.target.value as RaceAudioMode;setRaceAudioMode(mode);writeDevice('raceAudioMode',mode);}}>
@@ -946,6 +977,7 @@ export default function Page(){
   </Sheet>}
   {runner&&targetRace&&<RunnerSheet entry={runner} race={targetRace} game={state} close={()=>setRunner(undefined)}/>}
   {tip&&!scene&&<Coach tip={tip} skip={closeTutorial}/>}
+  {welcome&&<Welcome done={finishWelcome}/>}
   {scene&&<TrainingScene logs={scene.logs} horses={state.horses} focusId={scene.focusId} onClose={()=>setScene(undefined)}/>}
   {notice&&<div className="toast" role="status">{notice}</div>}
   <div className="dock">
